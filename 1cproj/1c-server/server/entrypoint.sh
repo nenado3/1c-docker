@@ -16,7 +16,7 @@ else
 fi
 
 # Apache запускается от root, рабочие процессы — от usr1cv8.
-# Конфигурация и автоматически созданный сертификат сохраняются в apache-config volume.
+# HTTP-конфигурация Apache сохраняется в apache-config volume.
 mkdir -p /var/www/onec /var/run/apache2 /var/lock/apache2 /etc/apache2/ssl
 chown -R usr1cv8:grp1cv8 /var/www/onec
 
@@ -25,7 +25,7 @@ a2dissite 000-default >/dev/null || true
 # Удаляем прежнюю HTTPS-конфигурацию из постоянного volume, чтобы HTTP не перенаправлялся на HTTPS.
 a2disconf onec-https >/dev/null 2>&1 || true
 rm -f /etc/apache2/conf-available/onec-https.conf
-printf 'ServerName localhost\\n' > /etc/apache2/conf-available/servername.conf
+printf 'ServerName localhost\n' > /etc/apache2/conf-available/servername.conf
 a2enconf servername >/dev/null
 
 cat > /etc/apache2/conf-available/onec-http.conf <<'APACHE_HTTP'
