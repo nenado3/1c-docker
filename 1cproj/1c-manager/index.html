@@ -1038,6 +1038,18 @@ async function loadBases() {
     apacheToggle.disabled = false;
   }
 
+  // Единый генератор адреса публикации: веб-публикации 1С всегда открываем
+  // по обычному HTTP, независимо от протокола, по которому открыта панель.
+  const buildWebPublicationUrl = baseName => {
+    const host = String(window.location.hostname || '127.0.0.1').trim();
+    const url = new URL('http://' + (host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host) + '/');
+    url.port = ''; // Apache публикаций слушает стандартный HTTP-порт 80.
+    url.pathname = '/' + encodeURIComponent(String(baseName || '').trim()) + '/';
+    url.search = '';
+    url.hash = '';
+    return url.href;
+  };
+
   const published = new Set((web.published || []).map(x => String(x).toLowerCase()));
   const webChecks = web.checks || {};
   $('bBody').innerHTML = items.length ? items.map(i => {
@@ -1055,9 +1067,10 @@ async function loadBases() {
           : '<span class="badge ok">Веб доступен</span>') :
           '<span class="badge bad" title="' + esc(check.error || (check.http_code ? 'HTTP ' + check.http_code : 'Нет ответа')) + '">Веб недоступен' +
           (check.http_code ? ' (HTTP ' + esc(check.http_code) + ')' : '') + '</span>'));
+    const publicationUrl = isPublished ? buildWebPublicationUrl(i.name) : '';
     const openWeb = isPublished
-      ? '<a class="b green" href="http://' + encodeURIComponent(window.location.hostname) + '/' +
-        encodeURIComponent(i.name) + '/" target="_blank" rel="noopener noreferrer">Открыть веб</a>'
+      ? '<button type="button" class="b green" data-open-web="' + esc(publicationUrl) +
+        '" title="Открыть публикацию по HTTP: ' + esc(publicationUrl) + '">Открыть веб</button>'
       : '';
     return '<tr><td><b>' + esc(i.name) + '</b></td><td class="mono">' + esc(i.infobase) + '</td><td>' + esc(i.descr || '') +
       '</td><td>' + webBadge + ' ' + webAction + ' ' + openWeb +
@@ -1421,6 +1434,15 @@ document.querySelectorAll('#tabs button').forEach(btn => btn.onclick = () => {
 
 document.addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
+  // Открываем URL программно из пользовательского клика, а не полагаемся
+  // на преобразование href браузером/расширениями. Схема всегда http:.
+  if (t.dataset.openWeb) {
+    const target = new URL(t.dataset.openWeb, window.location.href);
+    target.protocol = 'http:';
+    target.port = '';
+    window.open(target.href, '_blank', 'noopener,noreferrer');
+    return;
+  }
   if (t.id === 'memApply') {
     const v = $('memLimit').value.trim().toLowerCase();
     if (!/^(0|[0-9]{1,6}[bkmg]?)$/.test(v)) { conLine('ОШИБКА: лимит — 0 или число с суффиксом, например 8g, 512m'); return; }
