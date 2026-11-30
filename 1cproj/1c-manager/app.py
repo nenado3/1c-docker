@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Менеджер контейнеров 1С: локальная веб-панель (только стандартная библиотека Python).
 Слушает только 127.0.0.1, требует случайный токен, выполняет лишь заранее заданные действия."""
-import argparse, json, os, re, secrets, shutil, subprocess, sys, threading, time, webbrowser
+import argparse, json, os, re, secrets, shlex, shutil, subprocess, sys, threading, time, webbrowser
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote, urlencode
