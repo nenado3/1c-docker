@@ -536,12 +536,15 @@ def do_action(body):
             raise ValueError("выберите хотя бы одну информационную базу")
         if any(not isinstance(i, str) or not UUID_RE.fullmatch(i) for i in ids):
             raise ValueError("получен некорректный идентификатор информационной базы")
+        ib_user = need(body, "ib_user", maxlen=128)
+        ib_pwd = need(body, "ib_pwd", maxlen=256)
         # Все UUID проверены; обновляем разрешение последовательно одним заданием.
         commands = ["set -e", "R=/opt/1cv8/current/rac",
                     'C=$("$R" cluster list 2>&1 | awk \'/^cluster/{print $3; exit}\')',
                     '[ -n "$C" ] || { echo "Кластер 1С не найден" >&2; exit 3; }']
         for infobase_id in ids:
-            commands.append('"$R" infobase update --cluster="$C" --infobase="%s" --license-distribution=allow' % infobase_id)
+            commands.append('"$R" infobase update --cluster="$C" --infobase="%s" --infobase-user=%s --infobase-pwd=%s --license-distribution=allow' %
+                            (infobase_id, shlex.quote(ib_user), shlex.quote(ib_pwd)))
         script = "\n".join(commands)
         return run_job("Разрешение выдачи лицензий для %d баз" % len(ids),
                        cfg["docker"] + ["exec", "onec-server", "bash", "-lc", script])
@@ -1577,7 +1580,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, save_update_schedule_request(body))
             if u.path != "/api/action":
                 return self._send(404, {"error": "не найдено"})
-            if not cfg["docker"] and body.get("action") in ("container_op", "compose_op", "infobase_create", "infobase_drop", "session_kill", "import_file", "start_server_with_dt", "restore_pg_dump", "postgres_create_admin", "postgres_update_role", "postgres_drop_db", "backup_pg", "set_memory", "recreate_server", "license_server_activate", "apache_op", "web_publish", "web_delete"):
+            if not cfg["docker"] and body.get("action") in ("container_op", "compose_op", "infobase_create", "infobase_drop", "session_kill", "import_file", "start_server_with_dt", "restore_pg_dump", "postgres_create_admin", "postgres_update_role", "postgres_drop_db", "backup_pg", "set_memory", "recreate_server", "license_server_activate", "license_distribution_allow", "apache_op", "web_publish", "web_delete"):
                 return self._send(400, {"error": "Docker недоступен для этого пользователя"})
             return self._send(200, {"job": do_action(body)})
         except ValueError as e:
