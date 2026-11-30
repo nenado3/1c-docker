@@ -23,10 +23,12 @@ table{border-collapse:collapse;width:100%;margin:8px 0 16px}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
 th{color:var(--mut);font-weight:500;font-size:13px}
 td.mono,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
-button.b{background:var(--acc);color:var(--accfg);border:0;border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer;margin:2px 4px 2px 0}
-button.b.sec{background:var(--card);color:var(--fg);border:1px solid var(--line)}
-button.b.red{background:var(--bad);color:#fff}
-button.b:disabled{opacity:.5;cursor:default}
+.b{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;background:var(--acc);color:var(--accfg);border:1px solid transparent;border-radius:8px;padding:8px 12px;font:inherit;font-size:13px;font-weight:600;line-height:1.25;text-decoration:none;white-space:nowrap;cursor:pointer;margin:2px 4px 2px 0;vertical-align:middle}
+.b.sec{background:var(--card);color:var(--fg);border:1px solid var(--line)}
+.b.red{background:var(--bad);color:#fff;border-color:transparent}
+.b:disabled{opacity:.5;cursor:default}
+a.b:hover{text-decoration:none;filter:brightness(.97)}
+.b:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
 h2{font-size:16px;margin:18px 0 6px}
 .mut{color:var(--mut)}
@@ -1047,7 +1049,7 @@ async function loadBases() {
     const webBadge = web.error ? '<span class="badge warn">Статус неизвестен</span>' :
       (!isPublished ? '<span class="badge">Не опубликована</span>' :
         (check.available ? (check.redirect
-          ? '<span class="badge warn" title="Сервер перенаправляет запрос">Веб отвечает (HTTP ' + esc(check.http_code) + ')</span>'
+          ? '<span class="badge ok" title="HTTP-перенаправление — штатный ответ веб-публикации">Веб доступен</span>'
           : '<span class="badge ok">Веб доступен</span>') :
           '<span class="badge bad" title="' + esc(check.error || (check.http_code ? 'HTTP ' + check.http_code : 'Нет ответа')) + '">Веб недоступен' +
           (check.http_code ? ' (HTTP ' + esc(check.http_code) + ')' : '') + '</span>'));
