@@ -21,10 +21,17 @@ mkdir -p /var/www/onec /var/run/apache2 /var/lock/apache2 /etc/apache2/ssl
 chown -R usr1cv8:grp1cv8 /var/www/onec
 
 a2enmod rewrite headers >/dev/null
-a2dissite 000-default >/dev/null || true
-# Удаляем прежнюю HTTPS-конфигурацию из постоянного volume, чтобы HTTP не перенаправлялся на HTTPS.
-a2disconf onec-https >/dev/null 2>&1 || true
-rm -f /etc/apache2/conf-available/onec-https.conf
+# Apache работает только по HTTP: отключаем SSL-модуль, HTTPS-сайты и старые HTTPS-конфиги
+# в том числе из постоянного тома apache-config.
+a2dissite 000-default default-ssl >/dev/null 2>&1 || true
+a2disconf onec-https ssl >/dev/null 2>&1 || true
+a2dismod ssl >/dev/null 2>&1 || true
+rm -f /etc/apache2/conf-enabled/onec-https.conf /etc/apache2/conf-available/onec-https.conf
+rm -f /etc/apache2/sites-enabled/default-ssl.conf
+# Перезаписываем ports.conf, чтобы старый том не оставил Listen 443.
+cat > /etc/apache2/ports.conf <<'APACHE_PORTS'
+Listen 80
+APACHE_PORTS
 printf 'ServerName localhost\n' > /etc/apache2/conf-available/servername.conf
 a2enconf servername >/dev/null
 
