@@ -106,8 +106,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 #dlgBackupSchedule #saveBackupSchedule{min-height:43px;padding:10px 20px;border-radius:10px;font-weight:700}
 #dlgBackupSchedule #backupScheduleStatus{padding:11px 13px;border-radius:10px;background:var(--card);color:var(--mut);font-size:12px;line-height:1.5}
 #dlgBackupSchedule .backup-schedule-launch{margin-top:16px}
-#openBackupSchedule{display:inline-flex;align-items:center;gap:9px;min-height:44px;padding:10px 16px;border:1px solid color-mix(in srgb,var(--acc) 35%,var(--line));border-radius:11px;background:color-mix(in srgb,var(--acc) 8%,var(--card));color:var(--fg);font-weight:700;transition:transform .15s,border-color .15s,background .15s}
-#openBackupSchedule:hover{transform:translateY(-1px);border-color:var(--acc);background:color-mix(in srgb,var(--acc) 13%,var(--card))}
+/* Кнопки автоматического обновления и резервного копирования используют единый стиль .b.sec. */
 @media(max-width:560px){#dlgBackupSchedule .backup-dialog-head{padding:18px}#dlgBackupSchedule .backup-content{padding:16px;gap:12px}#dlgBackupSchedule .backup-section{padding:13px}#dlgBackupSchedule .backup-base-row,#dlgBackupSchedule .backup-settings-grid{grid-template-columns:1fr;gap:7px}#dlgBackupSchedule .backup-dialog-icon{width:42px;height:42px}}
 @media(max-width:520px){#dlgBackupSchedule .backup-settings-grid,#dlgBackupSchedule .backup-base-row{grid-template-columns:1fr;gap:5px}}
 #dlgWeeklyUpdate{width:min(680px,calc(100vw - 28px));max-width:680px;max-height:calc(100vh - 32px);overflow:auto;padding:0;border-radius:16px;box-shadow:0 24px 80px rgba(0,0,0,.28)}
