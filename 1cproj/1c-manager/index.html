@@ -26,6 +26,8 @@ td.mono,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:
 .b{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;background:var(--acc);color:var(--accfg);border:1px solid transparent;border-radius:8px;padding:8px 12px;font:inherit;font-size:13px;font-weight:600;line-height:1.25;text-decoration:none;white-space:nowrap;cursor:pointer;margin:2px 4px 2px 0;vertical-align:middle}
 .b.sec{background:var(--card);color:var(--fg);border:1px solid var(--line)}
 .b.red{background:var(--bad);color:#fff;border-color:transparent}
+.b.green{background:#16a34a;color:#fff;border-color:#16a34a}
+.b.green:hover{background:#15803d;border-color:#15803d}
 .b:disabled{opacity:.5;cursor:default}
 a.b:hover{text-decoration:none;filter:brightness(.97)}
 .b:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -1054,7 +1056,7 @@ async function loadBases() {
           '<span class="badge bad" title="' + esc(check.error || (check.http_code ? 'HTTP ' + check.http_code : 'Нет ответа')) + '">Веб недоступен' +
           (check.http_code ? ' (HTTP ' + esc(check.http_code) + ')' : '') + '</span>'));
     const openWeb = isPublished
-      ? '<a class="b sec" href="http://' + encodeURIComponent(window.location.hostname) + '/' +
+      ? '<a class="b green" href="http://' + encodeURIComponent(window.location.hostname) + '/' +
         encodeURIComponent(i.name) + '/" target="_blank" rel="noopener noreferrer">Открыть веб</a>'
       : '';
     return '<tr><td><b>' + esc(i.name) + '</b></td><td class="mono">' + esc(i.infobase) + '</td><td>' + esc(i.descr || '') +
