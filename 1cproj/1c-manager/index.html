@@ -1604,6 +1604,23 @@ $('activateServerLicense').onclick = async () => {
   } catch (e) { $('serverLicenseStatus').textContent = 'Ошибка: ' + e.message; }
   finally { button.disabled = false; }
 };
+async function runLicenseJob(body) {
+  const started = await api('/api/action', body);
+  if (started.error) throw new Error(started.error);
+  let since = 0;
+  while (true) {
+    const job = await api('/api/job?id=' + encodeURIComponent(started.job) + '&since=' + since);
+    if (job.error) throw new Error(job.error);
+    (job.lines || []).forEach(conLine);
+    since = job.next || since;
+    $('jobTitle').textContent = job.title || 'Лицензирование';
+    $('jobState').textContent = job.status === 'running' ? 'выполняется…' : (job.status === 'done' ? 'готово' : 'ошибка (код ' + job.rc + ')');
+    $('jobState').className = 'badge ' + (job.status === 'running' ? 'warn' : job.status === 'done' ? 'ok' : 'bad');
+    if (job.status === 'done') return;
+    if (job.status === 'error') throw new Error('Операция завершилась с ошибкой. Подробности см. в консоли.');
+    await new Promise(resolve => setTimeout(resolve, 900));
+  }
+}
 async function loadAutoLicenseBases() {
   const box = $('autoLicenseBases');
   box.innerHTML = '<span class="mut">Загружаю список информационных баз…</span>';
@@ -1651,9 +1668,9 @@ $('autoLicenseApply').onclick = async () => {
       xhr.send(file);
     });
     $('autoLicenseStatus').textContent = 'Настраиваю выдачу лицензий для выбранных баз…';
-    await runAction({action:'license_distribution_allow', infobases:ids, ib_user:ibUser, ib_pwd:ibPwd});
+    await runLicenseJob({action:'license_distribution_allow', infobases:ids, ib_user:ibUser, ib_pwd:ibPwd});
     $('autoLicenseStatus').textContent = 'Настройки баз сохранены. Перезапускаю сервер 1С для применения файла лицензии…';
-    await runAction({action:'license_server_activate', filename:uploaded.filename});
+    await runLicenseJob({action:'license_server_activate', filename:uploaded.filename});
     $('autoLicenseStatus').textContent = 'Готово: файл лицензии загружен, выдача разрешена для ' + ids.length + ' баз. Сервер 1С перезапущен.';
     $('autoLicenseFile').value = '';
     await loadFiles();
