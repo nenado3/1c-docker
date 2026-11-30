@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Менеджер контейнеров 1С: локальная веб-панель (только стандартная библиотека Python).
 Слушает только 127.0.0.1, требует случайный токен, выполняет лишь заранее заданные действия."""
-import argparse, json, os, re, secrets, shlex, shutil, subprocess, sys, threading, time, webbrowser
+import argparse, json, os, re, secrets, shlex, shutil, socket, subprocess, sys, threading, time, webbrowser
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote, urlencode
@@ -45,6 +45,29 @@ def dk(*args, timeout=40):
                            "(sudo usermod -aG docker $USER, затем перезайдите) или запустите панель от root")
     return subprocess.run(cfg["docker"] + list(args), capture_output=True, text=True,
                           errors="replace", timeout=timeout)
+
+
+def server_lan_ip():
+    """Определяет IPv4-адрес сервера для ссылок на веб-публикации."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        # connect() выбирает интерфейс маршрута, не отправляя пакет адресату.
+        sock.connect(("192.0.2.1", 80))
+        ip = sock.getsockname()[0]
+        if ip and not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    finally:
+        sock.close()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip and not ip.startswith("127."):
+                return ip
+    except OSError:
+        pass
+    return "127.0.0.1"
 
 
 def parse_rac(text):
@@ -1194,7 +1217,7 @@ def api_get(path, q):
                                 "error": (probe.stderr or "").strip() or None}
             except Exception as e:
                 checks[name] = {"available": False, "http_code": None, "error": str(e)}
-        return {"published": names, "checks": checks}
+        return {"published": names, "checks": checks, "host_ip": server_lan_ip()}
     if path == "/api/containers":
         r = dk("ps", "-a", "--filter", "name=onec-", "--format", "{{json .}}")
         items = []
