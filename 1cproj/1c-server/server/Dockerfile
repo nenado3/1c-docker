@@ -75,5 +75,5 @@ COPY manage-web.sh /usr/local/bin/manage-web.sh
 RUN chmod +x /entrypoint.sh /usr/local/bin/1c-xvfb /usr/local/bin/manage-web.sh
 
 WORKDIR /home/usr1cv8
-EXPOSE 80 443 1540 1541 1545 1560-1591
+EXPOSE 80 1540 1541 1545 1560-1591
 ENTRYPOINT ["/entrypoint.sh"]
