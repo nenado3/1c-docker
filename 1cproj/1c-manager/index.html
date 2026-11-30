@@ -1051,8 +1051,12 @@ async function loadBases() {
           : '<span class="badge ok">Веб доступен</span>') :
           '<span class="badge bad" title="' + esc(check.error || (check.http_code ? 'HTTP ' + check.http_code : 'Нет ответа')) + '">Веб недоступен' +
           (check.http_code ? ' (HTTP ' + esc(check.http_code) + ')' : '') + '</span>'));
+    const openWeb = isPublished
+      ? '<a class="b sec" href="http://' + encodeURIComponent(window.location.hostname) + '/' +
+        encodeURIComponent(i.name) + '/" target="_blank" rel="noopener noreferrer">Открыть веб</a>'
+      : '';
     return '<tr><td><b>' + esc(i.name) + '</b></td><td class="mono">' + esc(i.infobase) + '</td><td>' + esc(i.descr || '') +
-      '</td><td>' + webBadge + ' ' + webAction +
+      '</td><td>' + webBadge + ' ' + webAction + ' ' + openWeb +
       '<button class="b sec" data-dump="' + esc(i.name) + '">Выгрузить .dt</button>' +
       '<button class="b red" data-drop="' + esc(i.infobase) + '" data-name="' + esc(i.name) + '">Удалить</button></td></tr>';
   }).join('') : '<tr><td colspan="4" class="mut">Баз нет</td></tr>';
@@ -1079,13 +1083,8 @@ async function loadBases() {
     $('sBody').innerHTML = [...groups.entries()]
       .sort((a,b) => a[0].localeCompare(b[0], 'ru'))
       .map(([base, rows]) => {
-        const isPublished = published.has(String(base).toLowerCase());
-        const webLink = isPublished
-          ? '<a class="b sec" href="http://' + encodeURIComponent(window.location.hostname) + '/' +
-            encodeURIComponent(base) + '/" target="_blank" rel="noopener noreferrer">Открыть веб</a>'
-          : '';
         return '<tr class="session-group"><td colspan="5"><b>' + esc(base) + '</b><span class="mut"> · ' + rows.length + ' ' +
-        (rows.length === 1 ? 'сеанс' : rows.length < 5 ? 'сеанса' : 'сеансов') + '</span> ' + webLink + '</td></tr>' +
+        (rows.length === 1 ? 'сеанс' : rows.length < 5 ? 'сеанса' : 'сеансов') + '</span></td></tr>' +
         rows.map(x => {
           const status = sessionStatus(x);
           return '<tr><td>' + esc(x['user-name'] || '—') + '</td><td>' + esc(x['app-id'] || '—') +
