@@ -1620,7 +1620,7 @@ $('autoLicenseCancel').onclick = () => $('dlgAutoLicense').close();
 $('autoLicenseApply').onclick = async () => {
   const file = $('autoLicenseFile').files[0];
   const ids = [...document.querySelectorAll('.auto-license-base:checked')].map(x => x.value);
-  if (!file || !/\\.lic$/i.test(file.name) || file.size <= 0 || file.size > 50 * 1024 * 1024) {
+  if (!file || !/\.lic$/i.test(file.name) || file.size <= 0 || file.size > 50 * 1024 * 1024) {
     $('autoLicenseStatus').textContent = 'Выберите непустой файл .lic размером не более 50 МБ.'; return;
   }
   if (!ids.length) { $('autoLicenseStatus').textContent = 'Выберите хотя бы одну базу.'; return; }
