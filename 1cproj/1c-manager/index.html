@@ -646,6 +646,14 @@ input[type="checkbox"],input[type="radio"]{
   <p class="mut">Загрузите файл .lic в хранилище лицензий сервера и выберите базы, для которых серверу 1С разрешено выдавать клиентские лицензии. Файл лицензии действует на уровне сервера, а разрешение выдачи задаётся отдельно для каждой базы.</p>
   <label for="autoLicenseFile">Файл лицензии (.lic)</label>
   <input id="autoLicenseFile" type="file" accept=".lic,application/octet-stream" style="display:block;width:100%;margin:8px 0 14px">
+  <div class="row" style="gap:10px;margin:8px 0 14px">
+    <label style="flex:1;min-width:180px">Пользователь 1С
+      <input id="autoLicenseUser" autocomplete="username" placeholder="Администратор" style="display:block;width:100%;margin-top:5px">
+    </label>
+    <label style="flex:1;min-width:180px">Пароль 1С
+      <input id="autoLicensePassword" type="password" autocomplete="current-password" placeholder="Пароль администратора" style="display:block;width:100%;margin-top:5px">
+    </label>
+  </div>
   <div class="row" style="justify-content:space-between;margin:8px 0">
     <b>Базы для выдачи лицензий</b>
     <button class="b sec" type="button" id="autoLicenseRefresh">Обновить список</button>
@@ -1611,6 +1619,8 @@ async function loadAutoLicenseBases() {
 }
 $('openAutoLicense').onclick = async () => {
   $('autoLicenseFile').value = '';
+  $('autoLicenseUser').value = '';
+  $('autoLicensePassword').value = '';
   $('autoLicenseStatus').textContent = '';
   $('dlgAutoLicense').showModal();
   await loadAutoLicenseBases();
@@ -1624,6 +1634,9 @@ $('autoLicenseApply').onclick = async () => {
     $('autoLicenseStatus').textContent = 'Выберите непустой файл .lic размером не более 50 МБ.'; return;
   }
   if (!ids.length) { $('autoLicenseStatus').textContent = 'Выберите хотя бы одну базу.'; return; }
+  const ibUser = $('autoLicenseUser').value.trim(), ibPwd = $('autoLicensePassword').value;
+  if (!ibUser || !ibPwd) { $('autoLicenseStatus').textContent = 'Укажите логин и пароль администратора 1С для выбранных баз.'; return; }
+  if (ibUser.length > 128 || ibPwd.length > 256) { $('autoLicenseStatus').textContent = 'Логин или пароль слишком длинный.'; return; }
   const button = $('autoLicenseApply'); button.disabled = true;
   try {
     $('autoLicenseStatus').textContent = 'Загружаю файл лицензии…';
@@ -1638,7 +1651,7 @@ $('autoLicenseApply').onclick = async () => {
       xhr.send(file);
     });
     $('autoLicenseStatus').textContent = 'Настраиваю выдачу лицензий для выбранных баз…';
-    await runAction({action:'license_distribution_allow', infobases:ids});
+    await runAction({action:'license_distribution_allow', infobases:ids, ib_user:ibUser, ib_pwd:ibPwd});
     $('autoLicenseStatus').textContent = 'Настройки баз сохранены. Перезапускаю сервер 1С для применения файла лицензии…';
     await runAction({action:'license_server_activate', filename:uploaded.filename});
     $('autoLicenseStatus').textContent = 'Готово: файл лицензии загружен, выдача разрешена для ' + ids.length + ' баз. Сервер 1С перезапущен.';
