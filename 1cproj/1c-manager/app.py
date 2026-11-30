@@ -530,8 +530,23 @@ def do_action(body):
         op = "publish" if a == "web_publish" else "delete"
         title = ("Публикация веб-клиента базы " if op == "publish" else "Удаление веб-публикации базы ") + name
         return run_job(title, cfg["docker"] + ["exec", "onec-server", "/usr/local/bin/manage-web.sh", op, name])
+    if a == "license_distribution_allow":
+        ids = body.get("infobases")
+        if not isinstance(ids, list) or not ids or len(ids) > 100:
+            raise ValueError("выберите хотя бы одну информационную базу")
+        if any(not isinstance(i, str) or not UUID_RE.fullmatch(i) for i in ids):
+            raise ValueError("получен некорректный идентификатор информационной базы")
+        # Все UUID проверены; обновляем разрешение последовательно одним заданием.
+        commands = ["set -e", "R=/opt/1cv8/current/rac",
+                    'C=$("$R" cluster list 2>&1 | awk \'/^cluster/{print $3; exit}\')',
+                    '[ -n "$C" ] || { echo "Кластер 1С не найден" >&2; exit 3; }']
+        for infobase_id in ids:
+            commands.append('"$R" infobase update --cluster="$C" --infobase="%s" --license-distribution=allow' % infobase_id)
+        script = "\\n".join(commands)
+        return run_job("Разрешение выдачи лицензий для %d баз" % len(ids),
+                       cfg["docker"] + ["exec", "onec-server", "bash", "-lc", script])
     if a == "license_server_activate":
-        filename = need(body, "filename", re.compile(r"^[A-Za-z0-9_.-]{1,176}\.lic$", re.I), 180)
+        filename = need(body, "filename", re.compile(r"^[A-Za-z0-9_.-]{1,176}\\.lic$", re.I), 180)
         license_file = os.path.join(data_dir("licenses"), filename)
         if not os.path.isfile(license_file) or os.path.getsize(license_file) <= 0:
             raise ValueError("Файл лицензии не найден или пуст: %s" % license_file)
