@@ -1041,7 +1041,7 @@ async function loadBases() {
   // Единый генератор адреса публикации: веб-публикации 1С всегда открываем
   // по обычному HTTP, независимо от протокола, по которому открыта панель.
   const buildWebPublicationUrl = baseName => {
-    const host = String(window.location.hostname || '127.0.0.1').trim();
+    const host = String(web.host_ip || window.location.hostname || '127.0.0.1').trim();
     const url = new URL('http://' + (host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host) + '/');
     url.port = ''; // Apache публикаций слушает стандартный HTTP-порт 80.
     url.pathname = '/' + encodeURIComponent(String(baseName || '').trim()) + '/';
