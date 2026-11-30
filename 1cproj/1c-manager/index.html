@@ -479,6 +479,7 @@ input[type="checkbox"],input[type="radio"]{
     <div class="row" id="basesActions" style="flex-wrap:wrap">
       <button class="b" id="openImport">Создать/Загрузить базу 1С</button>
       <button class="b" id="openUpdate">Обновление базы</button>
+      <button class="b sec" id="openAutoLicense">Автолицензирование</button>
       <span id="apacheState" class="badge">Apache: проверка…</span>
       <button class="b sec" id="apacheToggle" data-apache="start">Запустить Apache</button>
       <button class="b sec" data-apache="restart">Перезапустить Apache</button>
@@ -637,6 +638,26 @@ input[type="checkbox"],input[type="radio"]{
   <div class="row" style="justify-content:flex-end;margin-top:16px">
     <button class="b sec" id="cancelServerLicense">Отмена</button>
     <button class="b" id="activateServerLicense">Загрузить и активировать</button>
+  </div>
+</dialog>
+
+<dialog id="dlgAutoLicense" style="width:min(620px,calc(100vw - 28px));max-width:620px">
+  <h3 style="margin-top:0">Автоматическое лицензирование</h3>
+  <p class="mut">Загрузите файл .lic в хранилище лицензий сервера и выберите базы, для которых серверу 1С разрешено выдавать клиентские лицензии. Файл лицензии действует на уровне сервера, а разрешение выдачи задаётся отдельно для каждой базы.</p>
+  <label for="autoLicenseFile">Файл лицензии (.lic)</label>
+  <input id="autoLicenseFile" type="file" accept=".lic,application/octet-stream" style="display:block;width:100%;margin:8px 0 14px">
+  <div class="row" style="justify-content:space-between;margin:8px 0">
+    <b>Базы для выдачи лицензий</b>
+    <button class="b sec" type="button" id="autoLicenseRefresh">Обновить список</button>
+  </div>
+  <div id="autoLicenseBases" style="display:grid;gap:8px;max-height:230px;overflow:auto;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card)">
+    <span class="mut">Загрузка списка баз…</span>
+  </div>
+  <p class="mut" style="font-size:12px;margin:10px 0">После применения сервер 1С будет перезапущен, чтобы перечитать загруженный файл. Активные сеансы временно отключатся.</p>
+  <div id="autoLicenseStatus" class="mut" aria-live="polite"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:16px">
+    <button class="b sec" id="autoLicenseCancel">Отмена</button>
+    <button class="b" id="autoLicenseApply">Загрузить и применить</button>
   </div>
 </dialog>
 
@@ -1575,6 +1596,58 @@ $('activateServerLicense').onclick = async () => {
   } catch (e) { $('serverLicenseStatus').textContent = 'Ошибка: ' + e.message; }
   finally { button.disabled = false; }
 };
+async function loadAutoLicenseBases() {
+  const box = $('autoLicenseBases');
+  box.innerHTML = '<span class="mut">Загружаю список информационных баз…</span>';
+  const result = await api('/api/infobases');
+  if (result.error) { box.textContent = 'Не удалось получить базы: ' + result.error; return; }
+  const items = result.items || [];
+  if (!items.length) { box.textContent = 'Информационные базы не найдены.'; return; }
+  box.innerHTML = items.map((item, index) => {
+    const id = item.infobase || item.id || '';
+    const name = item.name || id;
+    return '<label style="display:flex;align-items:center;gap:9px;padding:5px 2px"><input type="checkbox" class="auto-license-base" value="' + esc(id) + '" style="width:16px;height:16px;accent-color:var(--acc)" checked><span><b>' + esc(name) + '</b><small class="mut" style="display:block">' + esc(id) + '</small></span></label>';
+  }).join('');
+}
+$('openAutoLicense').onclick = async () => {
+  $('autoLicenseFile').value = '';
+  $('autoLicenseStatus').textContent = '';
+  $('dlgAutoLicense').showModal();
+  await loadAutoLicenseBases();
+};
+$('autoLicenseRefresh').onclick = loadAutoLicenseBases;
+$('autoLicenseCancel').onclick = () => $('dlgAutoLicense').close();
+$('autoLicenseApply').onclick = async () => {
+  const file = $('autoLicenseFile').files[0];
+  const ids = [...document.querySelectorAll('.auto-license-base:checked')].map(x => x.value);
+  if (!file || !/\\.lic$/i.test(file.name) || file.size <= 0 || file.size > 50 * 1024 * 1024) {
+    $('autoLicenseStatus').textContent = 'Выберите непустой файл .lic размером не более 50 МБ.'; return;
+  }
+  if (!ids.length) { $('autoLicenseStatus').textContent = 'Выберите хотя бы одну базу.'; return; }
+  const button = $('autoLicenseApply'); button.disabled = true;
+  try {
+    $('autoLicenseStatus').textContent = 'Загружаю файл лицензии…';
+    const uploaded = await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/upload_license?name=' + encodeURIComponent(file.name));
+      xhr.setRequestHeader('X-Token', TOKEN);
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = e => { if (e.lengthComputable) $('autoLicenseStatus').textContent = 'Загрузка лицензии: ' + Math.round(e.loaded / e.total * 100) + '%'; };
+      xhr.onload = () => { let r = {}; try { r = JSON.parse(xhr.responseText || '{}'); } catch (_) {} if (xhr.status >= 200 && xhr.status < 300 && !r.error) resolve(r); else reject(new Error(r.error || ('HTTP ' + xhr.status))); };
+      xhr.onerror = () => reject(new Error('Сетевая ошибка при загрузке лицензии'));
+      xhr.send(file);
+    });
+    $('autoLicenseStatus').textContent = 'Настраиваю выдачу лицензий для выбранных баз…';
+    await runAction({action:'license_distribution_allow', infobases:ids});
+    $('autoLicenseStatus').textContent = 'Настройки баз сохранены. Перезапускаю сервер 1С для применения файла лицензии…';
+    await runAction({action:'license_server_activate', filename:uploaded.filename});
+    $('autoLicenseStatus').textContent = 'Готово: файл лицензии загружен, выдача разрешена для ' + ids.length + ' баз. Сервер 1С перезапущен.';
+    $('autoLicenseFile').value = '';
+    await loadFiles();
+  } catch (e) { $('autoLicenseStatus').textContent = 'Ошибка: ' + e.message; }
+  finally { button.disabled = false; }
+};
+
 $('logsRefresh').onclick = loadLogs; $('logsTail').onchange = loadLogs;
 $('clearCon').onclick = () => {
   // Во время выполнения очищаем только вывод: заголовок и статус текущей задачи оставляем.
