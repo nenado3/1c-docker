@@ -542,11 +542,11 @@ def do_action(body):
                     '[ -n "$C" ] || { echo "Кластер 1С не найден" >&2; exit 3; }']
         for infobase_id in ids:
             commands.append('"$R" infobase update --cluster="$C" --infobase="%s" --license-distribution=allow' % infobase_id)
-        script = "\\n".join(commands)
+        script = "\n".join(commands)
         return run_job("Разрешение выдачи лицензий для %d баз" % len(ids),
                        cfg["docker"] + ["exec", "onec-server", "bash", "-lc", script])
     if a == "license_server_activate":
-        filename = need(body, "filename", re.compile(r"^[A-Za-z0-9_.-]{1,176}\\.lic$", re.I), 180)
+        filename = need(body, "filename", re.compile(r"^[A-Za-z0-9_.-]{1,176}\.lic$", re.I), 180)
         license_file = os.path.join(data_dir("licenses"), filename)
         if not os.path.isfile(license_file) or os.path.getsize(license_file) <= 0:
             raise ValueError("Файл лицензии не найден или пуст: %s" % license_file)
