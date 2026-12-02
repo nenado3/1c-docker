@@ -163,6 +163,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 @media(max-width:620px){#dlgBuild .build-body{padding:17px}#dlgBuild .build-pick,#dlgBuild .build-memory-grid{grid-template-columns:1fr}#dlgBuild .build-actions{flex-direction:column-reverse}#dlgBuild .build-actions button{width:100%}}
 @media(max-width:650px){.settings-hero{padding:20px}.settings-hero h2{font-size:21px}.settings-card-body{grid-template-columns:1fr;padding:16px}.settings-card-head{padding:14px 16px}.settings-actions{top:8px;bottom:auto;align-items:stretch;flex-direction:column}.settings-actions .row{margin:0}.settings-actions .b{flex:1}}
 
+.backup-groups{display:grid;gap:12px;margin:10px 0 16px}.backup-group{overflow:hidden;border:1px solid var(--line);border-radius:11px;background:var(--bg)}.backup-group>summary{display:flex;align-items:center;gap:10px;padding:13px 15px;background:var(--card);cursor:pointer;list-style:none;font-weight:650}.backup-group>summary::-webkit-details-marker{display:none}.backup-group>summary:after{content:"⌄";margin-left:auto;color:var(--mut);font-size:19px;transition:transform .18s}.backup-group[open]>summary{border-bottom:1px solid var(--line)}.backup-group[open]>summary:after{transform:rotate(180deg)}.backup-group-count{margin-left:auto;color:var(--mut);font-size:12px;font-weight:500}.backup-group table{margin:0}.backup-group th,.backup-group td{padding:8px 11px}.backup-group .backup-empty{padding:14px;color:var(--mut)}
+
 /* Оформление окна импорта */
 #dlgImport{width:min(680px,calc(100vw - 28px));max-width:680px;max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid var(--line);border-radius:18px;box-shadow:0 24px 80px rgba(0,0,0,.28)}
 #dlgImport h3{margin:0;padding:22px 26px 18px;font-size:20px;font-weight:700;letter-spacing:-.02em;border-bottom:1px solid var(--line);background:linear-gradient(135deg,color-mix(in srgb,var(--acc) 12%,var(--bg)),var(--bg))}
@@ -599,7 +601,7 @@ input[type="checkbox"],input[type="radio"]{
   <section id="t-files">
 
     <h2>Выгрузки сервера (backup) <span class="mut mono" id="dirBackups"></span></h2>
-    <table><thead><tr><th>Файл / папка</th><th>Размер</th><th>Дата</th><th></th></tr></thead><tbody id="fBackups"></tbody></table>
+    <div id="fBackups" class="backup-groups"></div>
     <p class="mut">Папки резервных копий показываются целиком, со всеми вложенными каталогами; файлы выгрузок (.dt/.cf) можно скачать по ссылке.</p>
   </section>
 
@@ -847,7 +849,7 @@ input[type="checkbox"],input[type="radio"]{
 <dialog id="dlgDt">
   <h3 style="margin-top:0">Создание базы из архива .dt</h3>
   <label>Имя новой информационной базы 1С</label><input id="dtName" value="mybase" placeholder="например mybase">
-  <label>Имя отдельной базы PostgreSQL</label><input id="dtDbName" value="" placeholder="например mybase">
+  <label>Имя базы PostgreSQL <span class="mut">(автоматически совпадает с именем базы 1С)</span></label><input id="dtDbName" value="mybase" readonly aria-readonly="true">
   <label>Пользователь PostgreSQL <span class="mut">(пусто — из .env; свой пользователь должен существовать и иметь CREATEDB)</span></label><input id="dtDbUser" placeholder="postgres">
   <label>Пароль PostgreSQL <span class="mut">(пусто — из .env)</span></label><input id="dtDbPwd" type="password" autocomplete="new-password">
   <p class="mut">Подключение внутри Docker: postgres:5432. Для каждой новой базы создаётся отдельная БД PostgreSQL. Сервер и порт заданы конфигурацией Docker и здесь не меняются.</p>
@@ -895,6 +897,7 @@ input[type="checkbox"],input[type="radio"]{
         <span id="pgDirInfo" class="mut">Папка не выбрана</span>
       </div>
     </div>
+    <div class="build-memory-card" style="margin-bottom:18px"><div class="build-memory-icon">↗</div><label for="buildOnecVersion">Версия платформы 1С</label><input id="buildOnecVersion" placeholder="например 8.5.1.1522" inputmode="decimal"><small>Версия должна соответствовать установщикам в папке server/dist</small></div>
     <h4 class="build-memory-title">Распределение оперативной памяти</h4>
     <div class="build-memory-grid">
       <div class="build-memory-card"><div class="build-memory-icon">▦</div><label for="buildMem">Сервер 1С</label><input id="buildMem" placeholder="например 8g"><small>SERVER_MEMORY_LIMIT · 0 — без лимита</small></div>
@@ -1144,17 +1147,32 @@ async function loadPg() {
 }
 
 function fileRows(list, kind) {
-  // дерево папки backup: вложенные показываем отступом, файлы — со скачиванием
   const tree = list.tree || [];
-  if (!tree.length) return '<tr><td colspan="4" class="mut">Пусто</td></tr>';
-  return tree.map(e => {
-    const depth = e.path.split('/').length - 1;
-    const pad = 'padding-left:' + (10 + depth * 22) + 'px';
-    if (e.type === 'dir')
-      return '<tr><td class="mono" style="' + pad + '">📁 ' + esc(e.name) + '/</td><td class="mut">—</td><td class="mut">—</td><td></td></tr>';
-    return '<tr><td class="mono" style="' + pad + '">' + esc(e.name) + '</td><td>' + fmtSize(e.size) + '</td><td>' + fmtDate(e.mtime) + '</td><td>' +
-      '<a class="b" style="text-decoration:none;display:inline-block" href="/download?token=' + encodeURIComponent(TOKEN) + '&dir=' + kind + '&name=' + encodeURIComponent(e.path) + '">Скачать</a></td></tr>';
-  }).join('');
+  if (!tree.length) return '<div class="mut">Папка выгрузок пуста.</div>';
+  const roots = tree.filter(e => e.type === 'dir' && !e.path.includes('/')).map(e => e.name);
+  const rootFiles = tree.filter(e => e.type === 'file' && !e.path.includes('/'));
+  const renderTable = entries => {
+    if (!entries.length) return '<div class="backup-empty">В этой группе пока нет файлов.</div>';
+    return '<table><thead><tr><th>Файл / папка</th><th>Размер</th><th>Дата</th><th></th></tr></thead><tbody>' +
+      entries.map(e => {
+        const depth = e.path.split('/').length - 1;
+        const pad = 'padding-left:' + (10 + depth * 22) + 'px';
+        if (e.type === 'dir')
+          return '<tr><td class="mono" style="' + pad + '">📁 ' + esc(e.name) + '/</td><td class="mut">—</td><td class="mut">—</td><td></td></tr>';
+        return '<tr><td class="mono" style="' + pad + '">' + esc(e.name) + '</td><td>' + fmtSize(e.size) + '</td><td>' + fmtDate(e.mtime) + '</td><td>' +
+          '<a class="b" style="text-decoration:none;display:inline-block" href="/download?token=' + encodeURIComponent(TOKEN) + '&dir=' + kind + '&name=' + encodeURIComponent(e.path) + '">Скачать</a></td></tr>';
+      }).join('') + '</tbody></table>';
+  };
+  const groups = roots.map(name => {
+    const entries = tree.filter(e => e.path === name || e.path.startsWith(name + '/'));
+    const count = entries.filter(e => e.type === 'file').length;
+    return '<details class="backup-group"><summary>📁 ' + esc(name) + '<span class="backup-group-count">' +
+      count + ' ' + (count === 1 ? 'файл' : count < 5 ? 'файла' : 'файлов') + '</span></summary>' + renderTable(entries) + '</details>';
+  });
+  if (rootFiles.length) groups.push('<details class="backup-group"><summary>📄 Файлы в корне<span class="backup-group-count">' +
+    rootFiles.length + ' ' + (rootFiles.length === 1 ? 'файл' : rootFiles.length < 5 ? 'файла' : 'файлов') +
+    '</span></summary>' + renderTable(rootFiles) + '</details>');
+  return groups.join('');
 }
 async function loadFiles() {
   const r = await api('/api/files');
@@ -1176,11 +1194,12 @@ async function loadMemory() {
 }
 
 async function loadBuild() {
-  const r = await api('/api/memory');
+  const [r, settings] = await Promise.all([api('/api/memory'), api('/api/settings')]);
   if (!r.error) {
     $('buildMem').value = r.limit || '0';
     $('buildPgMem').value = r.postgres_limit || '0';
   }
+  if (!settings.error) $('buildOnecVersion').value = settings.server?.ONEC_VERSION?.value || '8.5.1.1522';
 }
 
 function dirInfo(inputId, infoId, rx) {
@@ -1456,7 +1475,7 @@ document.addEventListener('click', async e => {
   }
   if (t.dataset.pickdir) { $(t.dataset.pickdir).click(); return; }
   if (t.dataset.act === 'build-server') { $('dlgBuild').showModal(); loadBuild(); return; }
-  if (t.dataset.act === 'server-up') { dtLaunchMode = 'startup'; $('dtDbName').value = ''; $('dtDbUser').value = ''; $('dtDbPwd').value = ''; $('dtDialogHint').textContent = 'Сначала запустятся PostgreSQL и сервер 1С, затем будет создана отдельная новая база PostgreSQL и восстановлен выбранный .dt. Существующие базы не перезаписываются.'; $('dtOk').textContent = 'Запустить сервер и восстановить .dt'; $('dlgDt').showModal(); return; }
+  if (t.dataset.act === 'server-up') { dtLaunchMode = 'startup'; $('dtDbName').value = $('dtName').value.trim() || 'mybase'; $('dtDbUser').value = ''; $('dtDbPwd').value = ''; $('dtDialogHint').textContent = 'Сначала запустятся PostgreSQL и сервер 1С, затем будет создана отдельная новая база PostgreSQL и восстановлен выбранный .dt. Существующие базы не перезаписываются.'; $('dtOk').textContent = 'Запустить сервер и восстановить .dt'; $('dlgDt').showModal(); return; }
   if (t.dataset.op) {
     if (t.dataset.op === 'logs') { logsFor = t.dataset.c; loadLogs(); return; }
     return runAction({action: 'container_op', name: t.dataset.c, op: t.dataset.op});
@@ -1748,6 +1767,7 @@ $('openUpdate').onclick = () => { $('dlgUpdate').showModal(); refreshUpdateAvail
 $('updateCancel').onclick = () => $('dlgUpdate').close();
 $('importCancel').onclick = () => $('dlgImport').close();
 $('dtCancel').onclick = () => $('dlgDt').close(); $('dCancel').onclick = () => $('dlgDump').close();
+$('dtName').addEventListener('input', () => { $('dtDbName').value = $('dtName').value.trim(); });
 $('dOk').onclick = () => { $('dlgDump').close();
   runAction({action: 'backup_dt', ib: $('dName').value, user: $('dUser').value, pwd: $('dPwd').value}); };
 $('dropCancel').onclick = () => { $('dropPwd').value = ''; $('dlgDrop').close(); };
@@ -1768,6 +1788,8 @@ $('buildCancel').onclick = () => $('dlgBuild').close();
 $('buildOk').onclick = async () => {
   const mem = $('buildMem').value.trim();
   const pgMem = $('buildPgMem').value.trim();
+  const version = $('buildOnecVersion').value.trim();
+  if (!/^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$/.test(version)) { conLine('ОШИБКА: укажите версию 1С в формате 8.5.1.1522.'); return; }
   const validMem = /^(0|[0-9]{1,6}[bkmg]?)$/i;
   for (const [label, value] of [['Сервер 1С',mem],['PostgreSQL',pgMem]]) {
     if (!validMem.test(value)) { conLine('ОШИБКА: для «' + label + '» укажите 0 или число с единицей, например 8g или 512m.'); return; }
@@ -1775,7 +1797,7 @@ $('buildOk').onclick = async () => {
   $('dlgBuild').close();
   try { await uploadSelectedDist(); }
   catch (e) { conLine('ОШИБКА загрузки установщиков: ' + e.message); return; }
-  runAction({action: 'build', project: 'server', memory: mem, postgres_memory: pgMem});
+  runAction({action: 'build', project: 'server', memory: mem, postgres_memory: pgMem, onec_version: version});
 };
 function uploadFileWithProgress(file, prefix = 'upload', ib = '') {
   return new Promise((resolve, reject) => {
