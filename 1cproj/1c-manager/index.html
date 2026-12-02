@@ -610,7 +610,7 @@ input[type="checkbox"],input[type="radio"]{
     <div class="row">
       <button class="b" data-act="build-server">Собрать образы сервера (postgres + 1С)</button>
     </div>
-    <p class="mut">При нажатии «Собрать образы сервера» откроется окно: выбор папок с установщиками и память сервера.</p>
+    <p class="mut">При нажатии «Собрать образы сервера» откроется окно выбора версии 1С, папок с установщиками и лимитов памяти.</p>
     <h2>Обновление Docker-образов</h2>
     <p class="mut">Загружает обновления базовых образов, пересобирает локальные образы из текущих Dockerfile и пересоздаёт контейнеры. Данные PostgreSQL и 1С в именованных Docker volumes сохраняются.</p>
     <div class="row">
@@ -850,8 +850,8 @@ input[type="checkbox"],input[type="radio"]{
   <h3 style="margin-top:0">Создание базы из архива .dt</h3>
   <label>Имя новой информационной базы 1С</label><input id="dtName" value="mybase" placeholder="например mybase">
   <label>Имя базы PostgreSQL <span class="mut">(автоматически совпадает с именем базы 1С)</span></label><input id="dtDbName" value="mybase" readonly aria-readonly="true">
-  <label>Пользователь PostgreSQL <span class="mut">(пусто — из .env; свой пользователь должен существовать и иметь CREATEDB)</span></label><input id="dtDbUser" placeholder="postgres">
-  <label>Пароль PostgreSQL <span class="mut">(пусто — из .env)</span></label><input id="dtDbPwd" type="password" autocomplete="new-password">
+  <label>Пользователь PostgreSQL <span class="mut">(если отличается от .env, панель создаст роль с правом CREATEDB)</span></label><input id="dtDbUser" placeholder="postgres">
+  <label>Пароль PostgreSQL <span class="mut">(для отдельного пользователя обязателен; иначе — из .env)</span></label><input id="dtDbPwd" type="password" autocomplete="new-password">
   <p class="mut">Подключение внутри Docker: postgres:5432. Для каждой новой базы создаётся отдельная БД PostgreSQL. Сервер и порт заданы конфигурацией Docker и здесь не меняются.</p>
   <label>Файл резервной копии .dt</label><input id="dtFile" type="file" accept=".dt,application/octet-stream">
   <p class="mut" id="dtDialogHint">Будет создана новая база PostgreSQL и зарегистрирована в кластере 1С. Существующие базы не перезаписываются.</p>
