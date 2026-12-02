@@ -21,6 +21,19 @@ mkdir -p /var/www/onec /var/run/apache2 /var/lock/apache2 /etc/apache2/ssl
 chown -R usr1cv8:grp1cv8 /var/www/onec
 
 a2enmod rewrite headers >/dev/null
+
+# Конфигурация Apache хранится в постоянном volume apache-config.
+# После смены версии 1С webinst оставляет в ней абсолютный путь к wsap24.so
+# от предыдущей платформы. Переводим ссылку на /opt/1cv8/current, чтобы
+# публикации баз переживали обновление версии платформы.
+if [[ -f "${BIN}/wsap24.so" ]]; then
+    while IFS= read -r -d '' conf; do
+        sed -i -E 's#/opt/1cv8/[^[:space:]"]*/wsap24\.so#/opt/1cv8/current/wsap24.so#g' "$conf"
+    done < <(find /etc/apache2 -type f -print0)
+else
+    echo "ВНИМАНИЕ: ${BIN}/wsap24.so не найден. Проверьте установку компонента ws для платформы ${ONEC_VERSION:-unknown}." >&2
+fi
+
 # Apache работает только по HTTP: отключаем SSL-модуль, HTTPS-сайты и старые HTTPS-конфиги
 # в том числе из постоянного тома apache-config.
 a2dissite 000-default default-ssl >/dev/null 2>&1 || true
