@@ -881,6 +881,14 @@ input[type="checkbox"],input[type="radio"]{
   <div class="row"><button class="b red" id="dropOk">Продолжить</button><button class="b sec" id="dropCancel">Отмена</button></div>
 </dialog>
 
+<dialog id="dlgUpdateImagesVersion">
+  <h3 style="margin-top:0">Обновление Docker-образов</h3>
+  <p class="mut">Укажите версию платформы 1С для нового образа. Будут обновлены и пересозданы контейнеры PostgreSQL и 1С. Данные в Docker volumes сохранятся.</p>
+  <label for="updateImagesOnecVersion">Версия платформы 1С</label>
+  <input id="updateImagesOnecVersion" placeholder="например 8.5.1.1522" inputmode="decimal">
+  <p class="mut">Установщики выбранной версии должны находиться в server/dist.</p>
+  <div class="row"><button class="b sec" id="updateImagesCancel">Отмена</button><button class="b" id="updateImagesOk">Обновить образы</button></div>
+</dialog>
 <dialog id="dlgRecreateServer">
   <h3 style="margin-top:0">Пересоздание сервера 1С</h3>
   <p class="mut">Выберите версию платформы. Будет пересобран только образ onec-server и пересоздан только этот контейнер. PostgreSQL и его данные останутся без изменений.</p>
@@ -1539,6 +1547,12 @@ document.addEventListener('click', async e => {
   const m = {'server-up': {action: 'compose_op', project: 'server', op: 'up'}, 'server-stop': {action: 'compose_op', project: 'server', op: 'stop'},
     'build-server': {action: 'build', project: 'server'}, 'update-server': {action: 'update_image', project: 'server'},};
   if (t.dataset.act && m[t.dataset.act]) {
+    if (t.dataset.act === 'update-server') {
+      const current = await api('/api/settings');
+      $('updateImagesOnecVersion').value = current.server?.ONEC_VERSION?.value || '8.5.1.1522';
+      $('dlgUpdateImagesVersion').showModal();
+      return;
+    }
     if (t.dataset.act.startsWith('update-') &&
         !confirm('Обновить Docker-образ? Контейнер будет пересоздан. Текущие процессы будут остановлены; именованные Docker volumes с данными сохранятся.')) return;
     const body = Object.assign({}, m[t.dataset.act]);
@@ -1766,6 +1780,17 @@ $('clearCon').onclick = () => {
     $('jobState').className = 'badge';
     $('console').style.borderTopColor = 'var(--line)';
   }
+};
+$('updateImagesCancel').onclick = () => $('dlgUpdateImagesVersion').close();
+$('updateImagesOk').onclick = () => {
+  const version = $('updateImagesOnecVersion').value.trim();
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/.test(version)) {
+    conLine('ОШИБКА: укажите версию 1С в формате 8.5.1.1522.');
+    return;
+  }
+  $('dlgUpdateImagesVersion').close();
+  if (!confirm('Обновить базовые Docker-образы и пересоздать PostgreSQL + 1С? Именованные volumes с данными сохранятся.')) return;
+  runAction({action:'update_image', project:'server', onec_version:version});
 };
 $('saveSettings').onclick = saveSettings; $('reloadSettings').onclick = loadSettings;
 $('recreateCancel').onclick = () => $('dlgRecreateServer').close();
