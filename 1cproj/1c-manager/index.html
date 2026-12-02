@@ -881,6 +881,14 @@ input[type="checkbox"],input[type="radio"]{
   <div class="row"><button class="b red" id="dropOk">Продолжить</button><button class="b sec" id="dropCancel">Отмена</button></div>
 </dialog>
 
+<dialog id="dlgRecreateServer">
+  <h3 style="margin-top:0">Пересоздание сервера 1С</h3>
+  <p class="mut">Выберите версию платформы. Будет пересобран только образ onec-server и пересоздан только этот контейнер. PostgreSQL и его данные останутся без изменений.</p>
+  <label for="recreateOnecVersion">Версия платформы 1С</label>
+  <input id="recreateOnecVersion" placeholder="например 8.5.1.1522" inputmode="decimal">
+  <p class="mut">Установщики выбранной версии должны находиться в server/dist.</p>
+  <div class="row"><button class="b sec" id="recreateCancel">Отмена</button><button class="b" id="recreateOk">Пересобрать и пересоздать</button></div>
+</dialog>
 <dialog id="dlgBuild">
   <h3>Сборка образов и распределение памяти</h3>
   <div class="build-body">
@@ -1435,8 +1443,9 @@ async function saveSettings() {
   if (r.backup_dir_changed) {
     if (confirm('Каталог резервных копий изменён на:\\n' + r.backup_dir +
         '\\n\\nЧтобы Docker подключил новую папку, необходимо пересоздать контейнер onec-server. PostgreSQL перезапускаться не будет.\\n\\nОбновить контейнер сервера сейчас?')) {
-      $('settingsStatus').textContent = 'Пересоздаю контейнер onec-server…';
-      await runAction({action:'recreate_server'});
+      const current = await api('/api/settings');
+      $('recreateOnecVersion').value = current.server?.ONEC_VERSION?.value || '8.5.1.1522';
+      $('dlgRecreateServer').showModal();
     } else {
       $('settingsStatus').textContent = 'Настройки сохранены. Новый каталог будет подключён после пересоздания контейнера onec-server.';
     }
@@ -1759,6 +1768,17 @@ $('clearCon').onclick = () => {
   }
 };
 $('saveSettings').onclick = saveSettings; $('reloadSettings').onclick = loadSettings;
+$('recreateCancel').onclick = () => $('dlgRecreateServer').close();
+$('recreateOk').onclick = () => {
+  const version = $('recreateOnecVersion').value.trim();
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/.test(version)) {
+    conLine('ОШИБКА: укажите версию 1С в формате 8.5.1.1522.');
+    return;
+  }
+  $('dlgRecreateServer').close();
+  $('settingsStatus').textContent = 'Пересобираю образ и пересоздаю onec-server…';
+  runAction({action:'recreate_server', onec_version:version});
+};
 $('saveBackupSchedule').onclick = saveBackupSchedule;
 $('openBackupSchedule').onclick = () => $('dlgBackupSchedule').showModal();
 $('closeBackupSchedule').onclick = () => $('dlgBackupSchedule').close();
