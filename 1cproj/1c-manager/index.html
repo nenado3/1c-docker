@@ -1789,7 +1789,7 @@ $('buildOk').onclick = async () => {
   const mem = $('buildMem').value.trim();
   const pgMem = $('buildPgMem').value.trim();
   const version = $('buildOnecVersion').value.trim();
-  if (!/^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$/.test(version)) { conLine('ОШИБКА: укажите версию 1С в формате 8.5.1.1522.'); return; }
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/.test(version)) { conLine('ОШИБКА: укажите версию 1С в формате 8.5.1.1522.'); return; }
   const validMem = /^(0|[0-9]{1,6}[bkmg]?)$/i;
   for (const [label, value] of [['Сервер 1С',mem],['PostgreSQL',pgMem]]) {
     if (!validMem.test(value)) { conLine('ОШИБКА: для «' + label + '» укажите 0 или число с единицей, например 8g или 512m.'); return; }
