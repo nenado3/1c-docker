@@ -163,7 +163,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 @media(max-width:620px){#dlgBuild .build-body{padding:17px}#dlgBuild .build-pick,#dlgBuild .build-memory-grid{grid-template-columns:1fr}#dlgBuild .build-actions{flex-direction:column-reverse}#dlgBuild .build-actions button{width:100%}}
 @media(max-width:650px){.settings-hero{padding:20px}.settings-hero h2{font-size:21px}.settings-card-body{grid-template-columns:1fr;padding:16px}.settings-card-head{padding:14px 16px}.settings-actions{top:8px;bottom:auto;align-items:stretch;flex-direction:column}.settings-actions .row{margin:0}.settings-actions .b{flex:1}}
 
-.backup-groups{display:grid;gap:12px;margin:10px 0 16px}.backup-group{overflow:hidden;border:1px solid var(--line);border-radius:11px;background:var(--bg)}.backup-group>summary{display:flex;align-items:center;gap:10px;padding:13px 15px;background:var(--card);cursor:pointer;list-style:none;font-weight:650}.backup-group>summary::-webkit-details-marker{display:none}.backup-group>summary:after{content:"⌄";margin-left:auto;color:var(--mut);font-size:19px;transition:transform .18s}.backup-group[open]>summary{border-bottom:1px solid var(--line)}.backup-group[open]>summary:after{transform:rotate(180deg)}.backup-group-count{margin-left:auto;color:var(--mut);font-size:12px;font-weight:500}.backup-group table{margin:0}.backup-group th,.backup-group td{padding:8px 11px}.backup-group .backup-empty{padding:14px;color:var(--mut)}
+.backup-groups{display:grid;gap:12px;margin:10px 0 16px}.backup-group{overflow:hidden;border:1px solid var(--line);border-radius:11px;background:var(--bg)}.backup-group>summary{display:flex;align-items:center;gap:10px;padding:13px 15px;background:var(--card);cursor:pointer;list-style:none;font-weight:650}.backup-group>summary::-webkit-details-marker{display:none}.backup-group>summary:after{content:"⌄";margin-left:auto;color:var(--mut);font-size:19px;transition:transform .18s}.backup-group[open]>summary{border-bottom:1px solid var(--line)}.backup-group[open]>summary:after{transform:rotate(180deg)}.backup-group-count{margin-left:auto;color:var(--mut);font-size:12px;font-weight:500}.backup-group table{margin:0}.backup-group th,.backup-group td{padding:8px 11px}.backup-group .backup-empty{padding:14px;color:var(--mut)}.backup-group-content{padding:8px 10px 10px}.backup-subgroup{margin:7px 0;border-radius:8px;background:var(--bg)}.backup-subgroup>summary{padding:10px 12px;background:var(--bg);font-weight:550}.backup-subgroup[open]>summary{border-bottom:1px solid var(--line)}.backup-subgroup .backup-group-content{padding:8px 8px 8px 18px}
 
 /* Оформление окна импорта */
 #dlgImport{width:min(680px,calc(100vw - 28px));max-width:680px;max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid var(--line);border-radius:18px;box-shadow:0 24px 80px rgba(0,0,0,.28)}
@@ -1149,29 +1149,48 @@ async function loadPg() {
 function fileRows(list, kind) {
   const tree = list.tree || [];
   if (!tree.length) return '<div class="mut">Папка выгрузок пуста.</div>';
-  const roots = tree.filter(e => e.type === 'dir' && !e.path.includes('/')).map(e => e.name);
-  const rootFiles = tree.filter(e => e.type === 'file' && !e.path.includes('/'));
-  const renderTable = entries => {
-    if (!entries.length) return '<div class="backup-empty">В этой группе пока нет файлов.</div>';
-    return '<table><thead><tr><th>Файл / папка</th><th>Размер</th><th>Дата</th><th></th></tr></thead><tbody>' +
-      entries.map(e => {
-        const depth = e.path.split('/').length - 1;
-        const pad = 'padding-left:' + (10 + depth * 22) + 'px';
-        if (e.type === 'dir')
-          return '<tr><td class="mono" style="' + pad + '">📁 ' + esc(e.name) + '/</td><td class="mut">—</td><td class="mut">—</td><td></td></tr>';
-        return '<tr><td class="mono" style="' + pad + '">' + esc(e.name) + '</td><td>' + fmtSize(e.size) + '</td><td>' + fmtDate(e.mtime) + '</td><td>' +
-          '<a class="b" style="text-decoration:none;display:inline-block" href="/download?token=' + encodeURIComponent(TOKEN) + '&dir=' + kind + '&name=' + encodeURIComponent(e.path) + '">Скачать</a></td></tr>';
-      }).join('') + '</tbody></table>';
+  const byPath = new Map(tree.map(entry => [entry.path, entry]));
+  const childrenOf = parent => {
+    const prefix = parent ? parent + '/' : '';
+    return tree.filter(entry => {
+      if (!entry.path.startsWith(prefix)) return false;
+      const rest = entry.path.slice(prefix.length);
+      return rest.length > 0 && !rest.includes('/');
+    });
   };
-  const groups = roots.map(name => {
-    const entries = tree.filter(e => e.path === name || e.path.startsWith(name + '/'));
-    const count = entries.filter(e => e.type === 'file').length;
-    return '<details class="backup-group"><summary>📁 ' + esc(name) + '<span class="backup-group-count">' +
-      count + ' ' + (count === 1 ? 'файл' : count < 5 ? 'файла' : 'файлов') + '</span></summary>' + renderTable(entries) + '</details>';
-  });
-  if (rootFiles.length) groups.push('<details class="backup-group"><summary>📄 Файлы в корне<span class="backup-group-count">' +
+  const countFiles = path => tree.filter(entry =>
+    entry.type === 'file' && (entry.path === path || entry.path.startsWith(path + '/'))
+  ).length;
+  const fileRow = file => '<tr><td class="mono">' + esc(file.name) + '</td><td>' + fmtSize(file.size) +
+    '</td><td>' + fmtDate(file.mtime) + '</td><td>' +
+    '<a class="b" style="text-decoration:none;display:inline-block" href="/download?token=' +
+    encodeURIComponent(TOKEN) + '&dir=' + kind + '&name=' + encodeURIComponent(file.path) + '">Скачать</a></td></tr>';
+  const renderContents = parent => {
+    const children = childrenOf(parent);
+    const dirs = children.filter(entry => entry.type === 'dir');
+    const files = children.filter(entry => entry.type === 'file');
+    return dirs.map(dir => renderDir(dir)).join('') +
+      (files.length ? '<table><thead><tr><th>Файл</th><th>Размер</th><th>Дата</th><th></th></tr></thead><tbody>' +
+        files.map(fileRow).join('') + '</tbody></table>' : '');
+  };
+  const renderDir = dir => {
+    const count = countFiles(dir.path);
+    return '<details class="backup-group backup-subgroup"><summary>📁 ' + esc(dir.name) +
+      '<span class="backup-group-count">' + count + ' ' +
+      (count === 1 ? 'файл' : count < 5 ? 'файла' : 'файлов') +
+      '</span></summary><div class="backup-group-content">' + renderContents(dir.path) +
+      '</div></details>';
+  };
+  const roots = childrenOf('');
+  const rootDirs = roots.filter(entry => entry.type === 'dir');
+  const rootFiles = roots.filter(entry => entry.type === 'file');
+  const groups = rootDirs.map(renderDir);
+  if (rootFiles.length) groups.push(
+    '<details class="backup-group"><summary>📄 Файлы в корне<span class="backup-group-count">' +
     rootFiles.length + ' ' + (rootFiles.length === 1 ? 'файл' : rootFiles.length < 5 ? 'файла' : 'файлов') +
-    '</span></summary>' + renderTable(rootFiles) + '</details>');
+    '</span></summary><div class="backup-group-content"><table><thead><tr><th>Файл</th><th>Размер</th><th>Дата</th><th></th></tr></thead><tbody>' +
+    rootFiles.map(fileRow).join('') + '</tbody></table></div></details>'
+  );
   return groups.join('');
 }
 async function loadFiles() {
