@@ -397,7 +397,10 @@ def do_action(body):
         proj = need(body, "project")
         if proj != "server":
             raise ValueError("доступна только серверная часть")
-        return script_job("Обновление Docker-образа (%s)" % proj, proj, "update-image.sh")
+        version = need(body, "onec_version", re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$"), 32)
+        write_env_value(os.path.join(project("server"), ".env"), "ONEC_VERSION", version)
+        return script_job("Обновление Docker-образов (1С %s + PostgreSQL)" % version,
+                          proj, "update-image.sh")
     if a == "recreate_server":
         d = project("server")
         version = need(body, "onec_version", re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$"), 32)
