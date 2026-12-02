@@ -400,7 +400,7 @@ def do_action(body):
         return script_job("Обновление Docker-образа (%s)" % proj, proj, "update-image.sh")
     if a == "recreate_server":
         d = project("server")
-        version = need(body, "onec_version", re.compile(r"^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$"), 32)
+        version = need(body, "onec_version", re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$"), 32)
         write_env_value(os.path.join(d, ".env"), "ONEC_VERSION", version)
         return script_job("Сборка образа 1С %s и пересоздание onec-server" % version,
                           "server", "recreate-server.sh")
