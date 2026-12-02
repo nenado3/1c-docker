@@ -44,6 +44,26 @@ exec 9>"/tmp/1c-import-$IB.lock"
 flock -n 9 || die "для ИБ '$IB' уже выполняется импорт"
 compose ps --status running --services | grep -qx postgres || die "postgres не запущен"
 compose ps --status running --services | grep -qx onec-server || die "onec-server не запущен"
+
+# Если пользователь БД отличается от bootstrap-пользователя из .env,
+# создаём/обновляем отдельную роль с LOGIN и CREATEDB. Этого достаточно,
+# чтобы RAC мог создать отдельную базу PostgreSQL для новой ИБ.
+PG_ADMIN_USER="${POSTGRES_USER:-postgres}"
+if [[ "$DB_USER" != "$PG_ADMIN_USER" ]]; then
+  [[ -n "$DB_PASS" ]] || die "для отдельного пользователя PostgreSQL нужен пароль"
+  log "Подготавливаю пользователя PostgreSQL '$DB_USER' с правом CREATEDB."
+  ROLE_SQL="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql \
+    -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -v role="$DB_USER" -v pwd="$DB_PASS" -Atc \
+    "SELECT format('CREATE ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role')")"
+  if [[ -n "$ROLE_SQL" ]]; then
+    compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -c "$ROLE_SQL"
+  fi
+  ROLE_SQL="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql \
+    -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -v role="$DB_USER" -v pwd="$DB_PASS" -Atc \
+    "SELECT format('ALTER ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd')")"
+  compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -c "$ROLE_SQL"
+fi
+
 compose exec -T onec-server test -r "$CONTAINER_FILE" || die "onec-server не видит файл. Проверьте mount BACKUP_DIR"
 CSIZE="$(compose exec -T onec-server stat -c %s "$CONTAINER_FILE" | tr -d '\r')"
 [[ "$CSIZE" == "$SIZE" ]] || die "размер файла в контейнере $CSIZE, ожидался $SIZE"
