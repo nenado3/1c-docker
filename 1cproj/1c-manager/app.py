@@ -376,6 +376,11 @@ def do_action(body):
                     if len(v) > 400 or not os.path.isabs(v) or not os.path.isdir(v):
                         raise ValueError("папка для %s не найдена: %s" % (label, v))
                 args.append(v)
+            # Версия платформы задаётся в диалоге сборки и сохраняется в .env.
+            version = str(body.get("onec_version") or read_env(project("server")).get("ONEC_VERSION") or "").strip()
+            if not re.fullmatch(r"[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+", version):
+                raise ValueError("версия 1С должна быть в формате 8.5.1.1522")
+            write_env_value(os.path.join(project("server"), ".env"), "ONEC_VERSION", version)
             # Лимиты контейнеров сохраняются в .env и применяются при запуске/пересоздании.
             limits = (
                 ("memory", "SERVER_MEMORY_LIMIT", project("server")),
