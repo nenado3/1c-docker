@@ -886,7 +886,12 @@ input[type="checkbox"],input[type="radio"]{
   <p class="mut">Укажите версию платформы 1С для нового образа. Будут обновлены и пересозданы контейнеры PostgreSQL и 1С. Данные в Docker volumes сохранятся.</p>
   <label for="updateImagesOnecVersion">Версия платформы 1С</label>
   <input id="updateImagesOnecVersion" placeholder="например 8.5.1.1522" inputmode="decimal">
-  <p class="mut">Установщики выбранной версии должны находиться в server/dist.</p>
+  <div class="build-pick-card" style="margin:14px 0">
+    <input id="updateImagesSrvDir" type="file" webkitdirectory directory multiple style="display:none">
+    <button class="b sec" type="button" id="updateImagesChooseDir">📦 Выбрать папку с установщиками 1С…</button>
+    <span id="updateImagesSrvDirInfo" class="mut">Папка не выбрана — будут использованы файлы из server/dist</span>
+  </div>
+  <p class="mut">Из выбранной папки загрузятся файлы .run/.deb в server/dist. Если папку не выбирать, используются уже загруженные установщики.</p>
   <div class="row"><button class="b sec" id="updateImagesCancel">Отмена</button><button class="b" id="updateImagesOk">Обновить образы</button></div>
 </dialog>
 <dialog id="dlgRecreateServer">
@@ -1781,16 +1786,34 @@ $('clearCon').onclick = () => {
     $('console').style.borderTopColor = 'var(--line)';
   }
 };
+$('updateImagesChooseDir').onclick = () => $('updateImagesSrvDir').click();
+$('updateImagesSrvDir').onchange = () => dirInfo('updateImagesSrvDir', 'updateImagesSrvDirInfo', /\.(run|deb)$/i);
 $('updateImagesCancel').onclick = () => $('dlgUpdateImagesVersion').close();
-$('updateImagesOk').onclick = () => {
+$('updateImagesOk').onclick = async () => {
   const version = $('updateImagesOnecVersion').value.trim();
   if (!/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/.test(version)) {
     conLine('ОШИБКА: укажите версию 1С в формате 8.5.1.1522.');
     return;
   }
-  $('dlgUpdateImagesVersion').close();
+  const selected = Array.from($('updateImagesSrvDir').files || []).filter(file => /\.(run|deb)$/i.test(file.name));
+  if ($('updateImagesSrvDir').files.length && !selected.length) {
+    conLine('ОШИБКА: в выбранной папке нет установщиков .run или .deb.');
+    return;
+  }
   if (!confirm('Обновить базовые Docker-образы и пересоздать PostgreSQL + 1С? Именованные volumes с данными сохранятся.')) return;
-  runAction({action:'update_image', project:'server', onec_version:version});
+  $('updateImagesOk').disabled = true;
+  try {
+    for (const file of selected) {
+      conLine('Загрузка установщика 1С: ' + file.name + ' (' + fmtSize(file.size) + ')…');
+      await uploadDist(file, 'server');
+    }
+    $('dlgUpdateImagesVersion').close();
+    runAction({action:'update_image', project:'server', onec_version:version});
+  } catch (error) {
+    conLine('ОШИБКА загрузки установщика: ' + error.message);
+  } finally {
+    $('updateImagesOk').disabled = false;
+  }
 };
 $('saveSettings').onclick = saveSettings; $('reloadSettings').onclick = loadSettings;
 $('recreateCancel').onclick = () => $('dlgRecreateServer').close();
