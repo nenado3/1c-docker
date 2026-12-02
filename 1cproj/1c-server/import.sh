@@ -81,7 +81,7 @@ SUMMARY="$(compose exec -T onec-server "$RAC" infobase summary list --cluster="$
 IBID="$(printf '%s\n' "$SUMMARY" | find_ib | tr -d '\r')"
 if [[ "$NEW_BASE_ONLY" == "new" ]]; then
   [[ -z "$IBID" ]] || die "информационная база '$IB' уже существует в кластере; выберите другое имя"
-  PG_EXISTS="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname='$DB'")"
+  PG_EXISTS="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -U "$PG_ADMIN_USER" -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname='$DB'")"
   [[ -z "$PG_EXISTS" ]] || die "база PostgreSQL '$DB' уже существует; выберите другое имя"
   log "Создаю новую регистрацию 1С и PostgreSQL-базу '$DB' для восстановления архива .dt."
 fi
@@ -96,7 +96,7 @@ else
   log "Создаю регистрацию ИБ и PostgreSQL-базу '$DB'."
   compose exec -T onec-server "$RAC" infobase create --cluster="$CLUSTER" --name="$IB" --dbms=PostgreSQL --db-server="postgres port=5432" --db-name="$DB" --db-user="$DB_USER" --db-pwd="$DB_PASS" --locale=ru --create-database 2>&1 | tee -a "$LOG"
   if [[ "$NEW_BASE_ONLY" == "new" ]]; then
-    PG_CREATED="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname='$DB'")"
+    PG_CREATED="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -U "$PG_ADMIN_USER" -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname='$DB'")"
     [[ "$PG_CREATED" == "1" ]] || die "RAC зарегистрировал ИБ, но PostgreSQL-база '$DB' не найдена после команды --create-database"
     log "Проверка PostgreSQL: отдельная база '$DB' действительно создана."
   fi
