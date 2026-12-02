@@ -400,8 +400,10 @@ def do_action(body):
         return script_job("Обновление Docker-образа (%s)" % proj, proj, "update-image.sh")
     if a == "recreate_server":
         d = project("server")
-        return run_job("Пересоздание контейнера onec-server с новыми настройками",
-                       cfg["docker"] + ["compose", "up", "-d", "--force-recreate", "onec-server"], cwd=d)
+        version = need(body, "onec_version", re.compile(r"^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$"), 32)
+        write_env_value(os.path.join(d, ".env"), "ONEC_VERSION", version)
+        return script_job("Сборка образа 1С %s и пересоздание onec-server" % version,
+                          "server", "recreate-server.sh")
     if a == "set_memory":
         val = need(body, "limit").lower()
         if not MEM_RE.match(val):
