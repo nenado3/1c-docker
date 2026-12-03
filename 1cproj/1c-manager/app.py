@@ -984,6 +984,15 @@ def load_update_schedule():
             data = json.load(f)
         if isinstance(data, dict):
             update_schedule.update(data)
+            saved_bases = update_schedule.get("bases")
+            if not isinstance(saved_bases, list) or not saved_bases:
+                legacy_base = str(update_schedule.get("base", "")).strip()
+                saved_bases = [legacy_base] if legacy_base and NAME_RE.fullmatch(legacy_base) else []
+            update_schedule["bases"] = list(dict.fromkeys(
+                str(name).strip() for name in saved_bases
+                if isinstance(name, str) and NAME_RE.fullmatch(name.strip())
+            ))
+            update_schedule["base"] = update_schedule["bases"][0] if update_schedule["bases"] else ""
             if not isinstance(update_schedule.get("weekday"), int) or not 0 <= update_schedule["weekday"] <= 6:
                 update_schedule["weekday"] = 6
             if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", str(update_schedule.get("weekly_time", ""))):
@@ -1003,14 +1012,23 @@ def update_schedule_snapshot():
 
 def save_update_schedule_request(body):
     enabled = body.get("enabled") is True
-    base = str(body.get("base", "")).strip()
+    raw_bases = body.get("bases")
+    if raw_bases is None:
+        raw_bases = [body.get("base", "")]
+    if not isinstance(raw_bases, list):
+        raise ValueError("Выберите одну или несколько информационных баз 1С")
+    selected_bases = list(dict.fromkeys(
+        str(name).strip() for name in raw_bases
+        if isinstance(name, str) and NAME_RE.fullmatch(name.strip())
+    ))
+    base = selected_bases[0] if selected_bases else ""
     url = str(body.get("yandex_url", "")).strip()
     username = str(body.get("username", "")).strip()
     password = body.get("password", "")
     db_password = body.get("db_password", "")
     weekday = body.get("weekday", 6)
     clock_time = body.get("weekly_time", "03:00")
-    if enabled and not NAME_RE.fullmatch(base): raise ValueError("Выберите информационную базу 1С")
+    if enabled and not selected_bases: raise ValueError("Выберите хотя бы одну информационную базу 1С")
     if enabled:
         parsed = urlparse(url)
         if parsed.scheme != "https" or (parsed.hostname or "").lower() not in {"disk.yandex.ru","yadi.sk","disk.yandex.com","disk.yandex.kz","disk.yandex.com.tr"} or not parsed.path.startswith(("/d/","/i/")) or parsed.username or parsed.password:
@@ -1030,7 +1048,7 @@ def save_update_schedule_request(body):
     with update_schedule_lock:
         old = update_schedule.get("password", "")
         old_db = update_schedule.get("db_password", "")
-        update_schedule.update({"enabled":enabled, "base":base, "yandex_url":url,
+        update_schedule.update({"enabled":enabled, "base":base, "bases":selected_bases, "yandex_url":url,
             "weekday":weekday, "weekly_time":clock_time, "username":username,
             "password":password or old, "db_password":db_password or old_db,
             "next_run":next_weekly_update(weekday, clock_time) if enabled else None,
@@ -1079,28 +1097,53 @@ def run_weekly_update():
     global update_running
     with update_schedule_lock:
         settings = dict(update_schedule)
-    base = settings["base"]
-    if not cfg.get("docker"): raise RuntimeError("Docker недоступен")
-    clusters = parse_rac(rac_call("cluster","list"))
-    cluster = next((x.get("cluster") for x in clusters if x.get("cluster")),None)
-    if not cluster: raise RuntimeError("Кластер 1С не найден")
-    bases = parse_rac(rac_call("infobase","summary","list","--cluster="+cluster))
-    info = next((x for x in bases if (x.get("name") or x.get("Name")) == base),None)
-    base_id = (info or {}).get("infobase")
-    if not base_id: raise RuntimeError("Информационная база %s не найдена" % base)
-    sessions = parse_rac(rac_call("session","list","--cluster="+cluster))
-    active = [x for x in sessions if x.get("infobase") == base_id]
-    if active: raise RuntimeError("Обновление отменено: в базе %s активны сеансы (%d). Пользователи не отключались." % (base,len(active)))
-    filename, path = download_update_cf(settings["yandex_url"],base)
-    command = ["bash",os.path.join(cfg["server_dir"],"import.sh"),base,filename,"cf",
-               settings.get("username",""),settings.get("password",""),"",
-               settings.get("db_password",""),"", "", ""]
-    env = os.environ.copy(); env["DOCKER"] = " ".join(cfg["docker"])
-    result = subprocess.run(command,cwd=cfg["server_dir"],env=env,capture_output=True,text=True,errors="replace",timeout=6*3600)
-    if result.stdout: print(result.stdout[-12000:],flush=True)
-    if result.stderr: print(result.stderr[-6000:],flush=True)
-    if result.returncode: raise RuntimeError("Скрипт обновления завершился с кодом %d: %s" % (result.returncode,(result.stderr or result.stdout)[-1500:]))
-    return "База %s успешно обновлена из %s" % (base,filename)
+    selected_bases = settings.get("bases") or ([settings.get("base")] if settings.get("base") else [])
+    selected_bases = list(dict.fromkeys(selected_bases))
+    if not selected_bases:
+        raise RuntimeError("В расписании не выбраны информационные базы")
+    if not cfg.get("docker"):
+        raise RuntimeError("Docker недоступен")
+    clusters = parse_rac(rac_call("cluster", "list"))
+    cluster = next((x.get("cluster") for x in clusters if x.get("cluster")), None)
+    if not cluster:
+        raise RuntimeError("Кластер 1С не найден")
+    available = parse_rac(rac_call("infobase", "summary", "list", "--cluster=" + cluster))
+    by_name = {(x.get("name") or x.get("Name")): x.get("infobase") for x in available}
+    missing = [name for name in selected_bases if not by_name.get(name)]
+    if missing:
+        raise RuntimeError("Не найдены информационные базы: " + ", ".join(missing))
+    sessions = parse_rac(rac_call("session", "list", "--cluster=" + cluster))
+    blocked = []
+    for name in selected_bases:
+        active = [x for x in sessions if x.get("infobase") == by_name[name]]
+        if active:
+            blocked.append("%s (%d)" % (name, len(active)))
+    if blocked:
+        raise RuntimeError("Обновление всех выбранных баз отменено: есть активные сеансы — %s. Пользователи не отключались." % ", ".join(blocked))
+
+    results = []
+    for base in selected_bases:
+        try:
+            filename, path = download_update_cf(settings["yandex_url"], base)
+            command = ["bash", os.path.join(cfg["server_dir"], "import.sh"), base, filename, "cf",
+                       settings.get("username", ""), settings.get("password", ""), "",
+                       settings.get("db_password", ""), "", "", ""]
+            env = os.environ.copy()
+            env["DOCKER"] = " ".join(cfg["docker"])
+            result = subprocess.run(command, cwd=cfg["server_dir"], env=env, capture_output=True,
+                                    text=True, errors="replace", timeout=6*3600)
+            if result.stdout:
+                print("[%s] %s" % (base, result.stdout[-12000:]), flush=True)
+            if result.stderr:
+                print("[%s] %s" % (base, result.stderr[-6000:]), flush=True)
+            if result.returncode:
+                raise RuntimeError("скрипт завершился с кодом %d: %s" %
+                                   (result.returncode, (result.stderr or result.stdout)[-1500:]))
+            results.append("✓ %s — успешно" % base)
+        except Exception as e:
+            results.append("✗ %s — %s" % (base, e))
+    succeeded = sum(1 for item in results if item.startswith("✓"))
+    return "Обновление завершено: %d из %d. " % (succeeded, len(selected_bases)) + "; ".join(results)
 
 def automatic_update_loop():
     global update_running
