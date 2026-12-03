@@ -106,7 +106,9 @@ PGSQL
   revoke_import_superuser() {
     compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql \
       -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 \
-      -v role="$DB_USER" -c 'SELECT format(''ALTER ROLE %I NOSUPERUSER'', :'role') \gexec' >/dev/null 2>&1 || true
+      -v role="$DB_USER" <<'PGSQL' >/dev/null 2>&1 || true
+SELECT format('ALTER ROLE %I NOSUPERUSER', :'role') \gexec
+PGSQL
   }
   trap revoke_import_superuser EXIT
 fi
