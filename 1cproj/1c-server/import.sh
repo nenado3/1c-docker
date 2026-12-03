@@ -21,6 +21,7 @@ else
 fi
 DB_USER="${DB_USER_ARG:-${DB_USER:-${POSTGRES_USER:-postgres}}}"
 DB_PASS="${DB_PASS_ARG:-${DB_PASS:-${POSTGRES_PASSWORD:-}}}"
+PG_ADMIN_USER="${POSTGRES_USER:-postgres}"
 [[ "$DB" =~ ^[A-Za-z0-9_.-]{1,63}$ && "$DB" != "." && "$DB" != ".." ]] || die "недопустимое имя БД PostgreSQL"
 [[ "$DB_USER" =~ ^[A-Za-z0-9_.-]{1,64}$ && -n "$DB_PASS" ]] || die "не заданы корректные реквизиты PostgreSQL в .env"
 BACKUP_ROOT="$(realpath -m -- "$BACKUP_DIR")"
@@ -108,7 +109,6 @@ fi
 # Если пользователь БД отличается от bootstrap-пользователя из .env,
 # создаём/обновляем отдельную роль с LOGIN и CREATEDB. Этого достаточно,
 # чтобы RAC мог создать отдельную базу PostgreSQL для новой ИБ.
-PG_ADMIN_USER="${POSTGRES_USER:-postgres}"
 if [[ "$NEW_BASE_ONLY" == "new" && "$DB_USER" != "$PG_ADMIN_USER" ]]; then
   [[ -n "$DB_PASS" ]] || die "для отдельного пользователя PostgreSQL нужен пароль"
   log "Подготавливаю пользователя PostgreSQL '$DB_USER' с правом CREATEDB."
