@@ -539,8 +539,10 @@ input[type="checkbox"],input[type="radio"]{
         <button class="b sec" id="closeWeeklyUpdate" type="button" aria-label="Закрыть">✕</button>
       </div>
       <div class="backup-content">
-        <p class="backup-intro">Каждую неделю панель скачает файл .cf по публичной ссылке Яндекс Диска и последовательно обновит все выбранные информационные базы. Перед запуском проверяются активные сеансы во всех базах: если хотя бы в одной есть пользователи, обновление всего списка отменяется без отключения пользователей. Время указывается по часам сервера.</p>
+        <p class="backup-intro">Каждую неделю панель скачает файл .cf по публичной ссылке Яндекс Диска и последовательно обновит все выбранные информационные базы. Если включена опция отключения пользователей, активные сеансы будут завершены перед обновлением каждой базы; иначе при наличии подключённых пользователей обновление соответствующей базы будет пропущено. Время указывается по часам сервера.</p>
         <label class="backup-enable"><input id="weeklyUpdateEnabled" type="checkbox"> Включить автоматическое обновление</label>
+        <label class="backup-enable" style="margin-top:8px"><input id="weeklyUpdateTerminateUsers" type="checkbox"> Выкидывать пользователей при обновлении</label>
+        <p class="backup-monthly-hint">При включении новые подключения временно блокируются, активные сеансы завершаются. После подготовки обновления подключения снова разрешаются.</p>
         <div class="backup-settings-grid">
           <label>Информационные базы для обновления</label>
           <div id="weeklyUpdateBases" class="backup-schedule-bases" style="grid-column:1/-1;border:1px solid var(--line);border-radius:9px;padding:10px 12px;max-height:180px;overflow:auto"><span class="mut">Загрузка баз…</span></div>
@@ -1416,6 +1418,7 @@ async function loadWeeklyUpdateSchedule() {
   }
   if (r.error) { $('weeklyUpdateStatus').textContent='Ошибка: '+r.error; return; }
   $('weeklyUpdateEnabled').checked=!!r.enabled;
+  $('weeklyUpdateTerminateUsers').checked=!!r.terminate_users;
   $('weeklyUpdateUrl').value=r.yandex_url||'';
   $('weeklyUpdateDay').value=String(r.weekday ?? 6);
   $('weeklyUpdateTime').value=r.weekly_time||'03:00';
@@ -1431,6 +1434,7 @@ async function saveWeeklyUpdateSchedule() {
   const button=$('saveWeeklyUpdate'); button.disabled=true;
   const selectedBases=Array.from(document.querySelectorAll('[data-weekly-update-base]:checked')).map(x=>x.dataset.weeklyUpdateBase);
   const r=await api('/api/update_schedule',{enabled:$('weeklyUpdateEnabled').checked,bases:selectedBases,
+    terminate_users:$('weeklyUpdateTerminateUsers').checked,
     yandex_url:$('weeklyUpdateUrl').value.trim(),weekday:Number($('weeklyUpdateDay').value),
     weekly_time:$('weeklyUpdateTime').value,username:$('weeklyUpdateUser').value.trim(),password:$('weeklyUpdatePassword').value,
     db_password:$('weeklyUpdateDbPassword').value});
