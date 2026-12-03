@@ -66,25 +66,6 @@ if [[ "$NEW_BASE_ONLY" == "new" ]]; then
   [[ -z "$PG_EXISTS" ]] || die "база PostgreSQL '$DB' уже существует; выберите другое имя"
   log "Создаю новую регистрацию 1С и PostgreSQL-базу '$DB' для восстановления архива .dt."
 fi
-if [[ "$KIND" == cf ]]; then
-  [[ -n "$IBID" ]] || die "информационная база '$IB' не зарегистрирована в кластере"
-  log "Обновляю конфигурацию существующей ИБ '$IB' (UUID $IBID); параметры регистрации и контейнер не изменяю."
-elif [[ -n "$IBID" && "$NEW_BASE_ONLY" != "new" ]]; then
-  [[ -n "$USER_1C" && -n "$PASS_1C" ]] || die "для изменения параметров существующей ИБ '$IB' укажите пользователя и пароль администратора 1С в веб-панели"
-  log "ИБ уже зарегистрирована (UUID $IBID). Обновляю параметры СУБД с авторизацией администратора ИБ."
-  compose exec -T onec-server "$RAC" infobase update --cluster="$CLUSTER" --infobase="$IBID" --infobase-user="$USER_1C" --infobase-pwd="$PASS_1C" --dbms=PostgreSQL --db-server="postgres port=5432" --db-name="$DB" --db-user="$DB_USER" --db-pwd="$DB_PASS" 2>&1 | tee -a "$LOG"
-else
-  log "Создаю регистрацию ИБ и PostgreSQL-базу '$DB'."
-  compose exec -T onec-server "$RAC" infobase create --cluster="$CLUSTER" --name="$IB" --dbms=PostgreSQL --db-server="postgres port=5432" --db-name="$DB" --db-user="$DB_USER" --db-pwd="$DB_PASS" --locale=ru --create-database 2>&1 | tee -a "$LOG"
-  if [[ "$NEW_BASE_ONLY" == "new" ]]; then
-    PG_CREATED="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -U "$PG_ADMIN_USER" -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname='$DB'")"
-    [[ "$PG_CREATED" == "1" ]] || die "RAC зарегистрировал ИБ, но PostgreSQL-база '$DB' не найдена после команды --create-database"
-    log "Проверка PostgreSQL: отдельная база '$DB' действительно создана."
-  fi
-  SUMMARY="$(compose exec -T onec-server "$RAC" infobase summary list --cluster="$CLUSTER")"
-  IBID="$(printf '%s\n' "$SUMMARY" | find_ib | tr -d '\r')"
-  [[ -n "$IBID" ]] || die "RAC не вернул UUID созданной ИБ"
-fi
 # Для существующей ИБ фактическое подключение к PostgreSQL всегда берём из RAC.
 # Значения .env и веб-формы используются только при создании новой ИБ.
 if [[ -n "$IBID" && "$NEW_BASE_ONLY" != "new" ]]; then
@@ -105,6 +86,25 @@ if [[ -n "$IBID" && "$NEW_BASE_ONLY" != "new" ]]; then
   log "RAC определил подключение: PostgreSQL=$DB; пользователь=$DB_USER; сервер=$RAC_DB_SERVER."
 else
   log "Использую параметры PostgreSQL для новой ИБ: база=$DB; пользователь=$DB_USER."
+fi
+if [[ "$KIND" == cf ]]; then
+  [[ -n "$IBID" ]] || die "информационная база '$IB' не зарегистрирована в кластере"
+  log "Обновляю конфигурацию существующей ИБ '$IB' (UUID $IBID); параметры регистрации и контейнер не изменяю."
+elif [[ -n "$IBID" && "$NEW_BASE_ONLY" != "new" ]]; then
+  [[ -n "$USER_1C" && -n "$PASS_1C" ]] || die "для изменения параметров существующей ИБ '$IB' укажите пользователя и пароль администратора 1С в веб-панели"
+  log "ИБ уже зарегистрирована (UUID $IBID). Обновляю параметры СУБД с авторизацией администратора ИБ."
+  compose exec -T onec-server "$RAC" infobase update --cluster="$CLUSTER" --infobase="$IBID" --infobase-user="$USER_1C" --infobase-pwd="$PASS_1C" --dbms=PostgreSQL --db-server="postgres port=5432" --db-name="$DB" --db-user="$DB_USER" --db-pwd="$DB_PASS" 2>&1 | tee -a "$LOG"
+else
+  log "Создаю регистрацию ИБ и PostgreSQL-базу '$DB'."
+  compose exec -T onec-server "$RAC" infobase create --cluster="$CLUSTER" --name="$IB" --dbms=PostgreSQL --db-server="postgres port=5432" --db-name="$DB" --db-user="$DB_USER" --db-pwd="$DB_PASS" --locale=ru --create-database 2>&1 | tee -a "$LOG"
+  if [[ "$NEW_BASE_ONLY" == "new" ]]; then
+    PG_CREATED="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -U "$PG_ADMIN_USER" -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname='$DB'")"
+    [[ "$PG_CREATED" == "1" ]] || die "RAC зарегистрировал ИБ, но PostgreSQL-база '$DB' не найдена после команды --create-database"
+    log "Проверка PostgreSQL: отдельная база '$DB' действительно создана."
+  fi
+  SUMMARY="$(compose exec -T onec-server "$RAC" infobase summary list --cluster="$CLUSTER")"
+  IBID="$(printf '%s\n' "$SUMMARY" | find_ib | tr -d '\r')"
+  [[ -n "$IBID" ]] || die "RAC не вернул UUID созданной ИБ"
 fi
 [[ -n "$DB_PASS" ]] || die "не задан пароль PostgreSQL для пользователя '$DB_USER'. Пароль нельзя получить из RAC; укажите пароль этой роли в настройках/параметрах импорта."
 # Если пользователь БД отличается от bootstrap-пользователя из .env,
