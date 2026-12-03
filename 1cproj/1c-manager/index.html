@@ -840,6 +840,7 @@ input[type="checkbox"],input[type="radio"]{
       <div class="update-credentials">
         <div><label for="updateUser">Пользователь 1С</label><input id="updateUser" placeholder="Пользователь 1С"></div>
         <div><label for="updatePwd">Пароль 1С</label><input id="updatePwd" type="password" placeholder="Пароль 1С" autocomplete="new-password"></div>
+        <div><label for="updateDbPwd">Пароль PostgreSQL для пользователя, указанного в RAC</label><input id="updateDbPwd" type="password" placeholder="Пароль PostgreSQL" autocomplete="new-password"><p class="import-hint">Нужен пароль роли PostgreSQL, например admin. Пароль 1С здесь не подходит.</p></div>
       </div>
     </div>
     <div id="updateStatus" class="mut" aria-live="polite"></div>
@@ -2122,7 +2123,9 @@ $('updateUpload').onclick = async () => {
   try {
     const result = file ? await uploadFileWithProgress(file, 'update', ib) : remoteFile;
     await runAction({action:'import_file', ib, filename:result.filename, new_base:false,
-                     user:$('updateUser').value, pwd:$('updatePwd').value});
+                     user:$('updateUser').value, pwd:$('updatePwd').value,
+                     db_pwd:$('updateDbPwd').value});
+    $('updateDbPwd').value = '';
     $('updateFile').value = '';
     updateYandexFile = null;
     $('updateYandexUrl').value = '';
