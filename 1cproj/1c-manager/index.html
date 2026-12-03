@@ -1396,6 +1396,7 @@ async function loadSettings() {
   $('settingsStatus').textContent = '✓ Настройки загружены из файлов .env.';
 }
 
+let weeklyUpdateCredentialDraft = {};
 function collectWeeklyUpdateCredentials() {
   const values = {};
   document.querySelectorAll('[data-weekly-credential-base]').forEach(card => {
@@ -1406,7 +1407,8 @@ function collectWeeklyUpdateCredentials() {
       db_password: card.querySelector('[data-credential-db-password]').value
     };
   });
-  return values;
+  weeklyUpdateCredentialDraft = {...weeklyUpdateCredentialDraft, ...values};
+  return weeklyUpdateCredentialDraft;
 }
 function renderWeeklyUpdateCredentials(saved = {}) {
   const container = $('weeklyUpdateBaseCredentials');
@@ -1431,6 +1433,7 @@ function renderWeeklyUpdateCredentials(saved = {}) {
   }).join('');
 }
 async function loadWeeklyUpdateSchedule() {
+  weeklyUpdateCredentialDraft = {};
   const [r,b] = await Promise.all([api('/api/update_schedule'),api('/api/backup_bases')]);
   if (b.error) {
     $('weeklyUpdateBases').innerHTML='<span class="mut">Не удалось загрузить базы</span>';
