@@ -878,7 +878,7 @@ def rac_call(*args, timeout=60):
     return result.stdout
 
 
-def lock_infobase_for_backup(base_name, credential):
+def lock_infobase_for_backup(base_name, credential, keep_sessions_denied=False):
     """Запрещает новые сеансы и регламентные задания, завершает текущие сеансы."""
     username = (credential or {}).get("username", "").strip()
     password = (credential or {}).get("password", "")
@@ -914,8 +914,11 @@ def lock_infobase_for_backup(base_name, credential):
             ids = [item.get("session") for item in sessions if item.get("session")]
             if not ids:
                 print("[%s] Все пользовательские сеансы завершены" % base_name, flush=True)
-                # После завершения сеансов сразу разрешаем вход пользователей.
-                # Регламентные задания остаются запрещены до конца выгрузки .dt.
+                if keep_sessions_denied:
+                    print("[%s] Новые подключения и регламентные задания остаются запрещены на время операции" % base_name, flush=True)
+                    return {"cluster": cluster, "infobase": infobase_id, "auth": auth,
+                            "locked": True, "sessions_reenabled": False}
+                # Для выгрузки .dt разрешаем новые сеансы, но оставляем регламентные задания запрещёнными.
                 rac_call("infobase", "update", *common, *auth,
                          "--sessions-deny=off", "--scheduled-jobs-deny=on",
                          "--permission-code=" + permission_code)
@@ -1136,7 +1139,7 @@ def run_weekly_update():
                 lock_info = lock_infobase_for_backup(base, {
                     "username": settings.get("username", ""),
                     "password": settings.get("password", "")
-                })
+                }, keep_sessions_denied=True)
             filename, path = download_update_cf(settings["yandex_url"], base)
             command = ["bash", os.path.join(cfg["server_dir"], "import.sh"), base, filename, "cf",
                        settings.get("username", ""), settings.get("password", ""), "",
