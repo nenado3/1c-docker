@@ -780,6 +780,31 @@ def backup_schedule_snapshot():
 def stop_automation_request(body):
     """Отключает выбранное расписание, не прерывая уже выполняющуюся операцию."""
     kind = body.get("type")
+    if kind in ("daily_backup_base", "monthly_backup_base"):
+        base = body.get("base")
+        if not isinstance(base, str) or not NAME_RE.fullmatch(base):
+            raise ValueError("Не указана корректная база 1С")
+        monthly = kind == "monthly_backup_base"
+        disabled_key = "disabled_monthly_bases" if monthly else "disabled_daily_bases"
+        with backup_schedule_lock:
+            disabled = set(backup_schedule.get(disabled_key) or [])
+            disabled.add(base)
+            backup_schedule[disabled_key] = sorted(disabled)
+            save_backup_schedule()
+        stopped = False
+        run_kind = "monthly" if monthly else "daily"
+        with backup_runs_lock:
+            for item in backup_runs.values():
+                if item.get("base") == base and item.get("kind") == run_kind and item.get("status") not in ("Завершено", "Остановлено", "Ошибка"):
+                    item["cancel"].set()
+                    proc = item.get("process")
+                    if proc and proc.poll() is None:
+                        try: os.killpg(proc.pid, signal.SIGTERM)
+                        except Exception:
+                            try: proc.terminate()
+                            except Exception: pass
+                    stopped = True
+        return {"ok": True, "running": stopped, "base": base}
     if kind == "daily_backup":
         with backup_schedule_lock:
             backup_schedule["enabled"] = False
@@ -883,6 +908,8 @@ def save_backup_schedule_request(body):
                 credentials.pop(base_name, None)
         backup_schedule["credentials"] = credentials
         backup_schedule["selected_bases"] = selected
+        backup_schedule["disabled_daily_bases"] = [x for x in backup_schedule.get("disabled_daily_bases", []) if x in selected]
+        backup_schedule["disabled_monthly_bases"] = [x for x in backup_schedule.get("disabled_monthly_bases", []) if x in selected]
         backup_schedule["enabled"] = enabled
         backup_schedule["daily_time"] = clock_time
         backup_schedule["monthly_enabled"] = monthly_enabled
