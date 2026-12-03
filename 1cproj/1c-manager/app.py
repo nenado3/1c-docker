@@ -289,8 +289,12 @@ def manage_backup_files(body):
                 continue
             if entry.is_dir(follow_symlinks=False):
                 clear_visible(entry.path)
-                os.rmdir(entry.path)
-                removed["folders"] += 1
+                try:
+                    os.rmdir(entry.path)
+                    removed["folders"] += 1
+                except OSError:
+                    # Оставляем каталоги со скрытыми/защищёнными элементами.
+                    pass
             elif entry.is_file(follow_symlinks=False):
                 os.remove(entry.path)
                 removed["files"] += 1
