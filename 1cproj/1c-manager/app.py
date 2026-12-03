@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Менеджер контейнеров 1С: локальная веб-панель (только стандартная библиотека Python).
 Слушает только 127.0.0.1, требует случайный токен, выполняет лишь заранее заданные действия."""
-import argparse, json, os, re, secrets, shlex, shutil, socket, subprocess, sys, threading, time, webbrowser
+import argparse, json, os, re, secrets, shlex, shutil, signal, socket, subprocess, sys, tempfile, threading, time, webbrowser
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote, urlencode
@@ -1262,24 +1262,28 @@ def run_weekly_update_base(base, settings, run_id):
         env = os.environ.copy()
         env["DOCKER"] = " ".join(cfg["docker"])
         run["status"] = "Обновление"
-        proc = subprocess.Popen(command, cwd=cfg["server_dir"], env=env, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=True)
-        run["process"] = proc
-        while proc.poll() is None:
-            if run["cancel"].wait(1):
-                try:
-                    os.killpg(proc.pid, signal.SIGTERM)
-                    proc.wait(timeout=10)
-                except Exception:
-                    try: os.killpg(proc.pid, signal.SIGKILL)
-                    except Exception: proc.kill()
-                    proc.wait()
-                raise RuntimeError("Остановлено пользователем")
-        stdout, stderr = proc.communicate()
-        if stdout: print("[%s] %s" % (base, stdout[-12000:]), flush=True)
-        if stderr: print("[%s] %s" % (base, stderr[-6000:]), flush=True)
-        if proc.returncode:
-            raise RuntimeError("скрипт завершился с кодом %d: %s" % (proc.returncode, (stderr or stdout)[-1500:]))
+        with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as stdout_file, tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as stderr_file:
+            proc = subprocess.Popen(command, cwd=cfg["server_dir"], env=env, stdout=stdout_file,
+                stderr=stderr_file, text=True, errors="replace", start_new_session=True)
+            run["process"] = proc
+            while proc.poll() is None:
+                if run["cancel"].wait(1):
+                    try:
+                        os.killpg(proc.pid, signal.SIGTERM)
+                        proc.wait(timeout=10)
+                    except Exception:
+                        try: os.killpg(proc.pid, signal.SIGKILL)
+                        except Exception: proc.kill()
+                        proc.wait()
+                    raise RuntimeError("Остановлено пользователем")
+            stdout_file.seek(0)
+            stderr_file.seek(0)
+            stdout = stdout_file.read()
+            stderr = stderr_file.read()
+            if stdout: print("[%s] %s" % (base, stdout[-12000:]), flush=True)
+            if stderr: print("[%s] %s" % (base, stderr[-6000:]), flush=True)
+            if proc.returncode:
+                raise RuntimeError("скрипт завершился с кодом %d: %s" % (proc.returncode, (stderr or stdout)[-1500:]))
         run["result"] = "Обновление успешно завершено"
         run["status"] = "Завершено"
     except Exception as e:
