@@ -772,6 +772,35 @@ def backup_schedule_snapshot():
         return result
 
 
+def stop_automation_request(body):
+    """Отключает выбранное расписание, не прерывая уже выполняющуюся операцию."""
+    kind = body.get("type")
+    if kind == "daily_backup":
+        with backup_schedule_lock:
+            backup_schedule["enabled"] = False
+            backup_schedule["next_run"] = None
+            if not backup_schedule.get("monthly_enabled"):
+                backup_schedule["last_result"] = "Ежедневное резервное копирование выключено"
+            save_backup_schedule()
+            return {"ok": True, "running": backup_running}
+    if kind == "monthly_backup":
+        with backup_schedule_lock:
+            backup_schedule["monthly_enabled"] = False
+            backup_schedule["monthly_next_run"] = None
+            if not backup_schedule.get("enabled"):
+                backup_schedule["last_result"] = "Ежемесячное резервное копирование выключено"
+            save_backup_schedule()
+            return {"ok": True, "running": backup_running}
+    if kind == "update":
+        with update_schedule_lock:
+            update_schedule["enabled"] = False
+            update_schedule["next_run"] = None
+            update_schedule["last_result"] = "Автоматическое обновление выключено"
+            save_update_schedule()
+            return {"ok": True, "running": update_running}
+    raise ValueError("Неизвестный тип автоматизации")
+
+
 def save_backup_schedule_request(body):
     enabled = body.get("enabled") is True
     monthly_enabled = body.get("monthly_enabled") is True
@@ -1813,6 +1842,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, save_backup_schedule_request(body))
             if u.path == "/api/update_schedule":
                 return self._send(200, save_update_schedule_request(body))
+            if u.path == "/api/stop_automation":
+                return self._send(200, stop_automation_request(body))
             if u.path != "/api/action":
                 return self._send(404, {"error": "не найдено"})
             if not cfg["docker"] and body.get("action") in ("container_op", "compose_op", "infobase_create", "infobase_drop", "session_kill", "session_kill_many", "import_file", "start_server_with_dt", "restore_pg_dump", "postgres_create_admin", "postgres_update_role", "postgres_drop_db", "backup_pg", "set_memory", "recreate_server", "license_server_activate", "license_distribution_allow", "apache_op", "web_publish", "web_delete"):
