@@ -88,6 +88,24 @@ if [[ -n "$IBID" && "$NEW_BASE_ONLY" != "new" ]]; then
 else
   log "Использую параметры PostgreSQL для новой ИБ: база=$DB; пользователь=$DB_USER."
 fi
+# Если пользователь БД отличается от bootstrap-пользователя из .env,
+# создаём/обновляем отдельную роль с LOGIN и CREATEDB. Этого достаточно,
+# чтобы RAC мог создать отдельную базу PostgreSQL для новой ИБ.
+if [[ "$NEW_BASE_ONLY" == "new" && "$DB_USER" != "$PG_ADMIN_USER" ]]; then
+  [[ -n "$DB_PASS" ]] || die "для отдельного пользователя PostgreSQL нужен пароль"
+  log "Подготавливаю пользователя PostgreSQL '$DB_USER' с правом CREATEDB."
+  ROLE_SQL="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql \
+    -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -v role="$DB_USER" -v pwd="$DB_PASS" -Atc \
+    "SELECT format('CREATE ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role')")"
+  if [[ -n "$ROLE_SQL" ]]; then
+    compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -c "$ROLE_SQL"
+  fi
+  ROLE_SQL="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql \
+    -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -v role="$DB_USER" -v pwd="$DB_PASS" -Atc \
+    "SELECT format('ALTER ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd')")"
+  compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -c "$ROLE_SQL"
+fi
+
 if [[ "$KIND" == cf ]]; then
   [[ -n "$IBID" ]] || die "информационная база '$IB' не зарегистрирована в кластере"
   log "Обновляю конфигурацию существующей ИБ '$IB' (UUID $IBID); параметры регистрации и контейнер не изменяю."
@@ -106,23 +124,6 @@ else
   [[ -n "$IBID" ]] || die "RAC не вернул UUID созданной ИБ"
 fi
 [[ -n "$DB_PASS" ]] || die "не задан пароль PostgreSQL для пользователя '$DB_USER'. Пароль нельзя получить из RAC; укажите пароль этой роли в настройках/параметрах импорта."
-# Если пользователь БД отличается от bootstrap-пользователя из .env,
-# создаём/обновляем отдельную роль с LOGIN и CREATEDB. Этого достаточно,
-# чтобы RAC мог создать отдельную базу PostgreSQL для новой ИБ.
-if [[ "$NEW_BASE_ONLY" == "new" && "$DB_USER" != "$PG_ADMIN_USER" ]]; then
-  [[ -n "$DB_PASS" ]] || die "для отдельного пользователя PostgreSQL нужен пароль"
-  log "Подготавливаю пользователя PostgreSQL '$DB_USER' с правом CREATEDB."
-  ROLE_SQL="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql \
-    -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -v role="$DB_USER" -v pwd="$DB_PASS" -Atc \
-    "SELECT format('CREATE ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role')")"
-  if [[ -n "$ROLE_SQL" ]]; then
-    compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -c "$ROLE_SQL"
-  fi
-  ROLE_SQL="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql \
-    -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -v role="$DB_USER" -v pwd="$DB_PASS" -Atc \
-    "SELECT format('ALTER ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd')")"
-  compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -c "$ROLE_SQL"
-fi
 
 log "UUID ИБ: $IBID"
 # Регистрация новой ИБ через RAC сразу доступна работающему кластеру.
