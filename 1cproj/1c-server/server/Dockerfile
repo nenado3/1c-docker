@@ -27,12 +27,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Платформа 1С 8.3.25 использует ABI WebKitGTK 4.0 (libsoup 2.4).
 # В Ubuntu 24.04 есть только WebKitGTK 4.1, поэтому точечно берём совместимые
 # runtime-пакеты из Ubuntu 22.04 (Jammy), не меняя приоритет остальных пакетов.
-RUN printf '%s\\n' \
+RUN printf '%s\n' \
         'deb http://archive.ubuntu.com/ubuntu jammy main universe' \
         'deb http://archive.ubuntu.com/ubuntu jammy-updates main universe' \
         'deb http://security.ubuntu.com/ubuntu jammy-security main universe' \
         > /etc/apt/sources.list.d/jammy-webkit.list \
-    && printf '%s\\n' \
+    && printf '%s\n' \
         'Package: *' \
         'Pin: release n=jammy' \
         'Pin-Priority: 100' \
@@ -81,8 +81,8 @@ RUN set -eux; \
     echo "libstdc++ 1С заменена ссылкой на системную: $SYS_LIB"; \
     if [ -x "$PLATFORM_DIR/1cv8" ]; then \
         LDD_OUTPUT="$(ldd "$PLATFORM_DIR/1cv8" 2>&1)"; \
-        printf '%s\\n' "$LDD_OUTPUT"; \
-        if printf '%s\\n' "$LDD_OUTPUT" | grep -q 'not found'; then \
+        printf '%s\n' "$LDD_OUTPUT"; \
+        if printf '%s\n' "$LDD_OUTPUT" | grep -q 'not found'; then \
             echo "ОШИБКА: у конфигуратора 1С отсутствуют динамические библиотеки" >&2; exit 1; \
         fi; \
     else \
