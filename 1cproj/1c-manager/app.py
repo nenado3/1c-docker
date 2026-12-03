@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Менеджер контейнеров 1С: локальная веб-панель (только стандартная библиотека Python).
 Слушает только 127.0.0.1, требует случайный токен, выполняет лишь заранее заданные действия."""
-import argparse, json, os, re, secrets, shlex, shutil, socket, subprocess, sys, threading, time, webbrowser
+import argparse, json, os, re, secrets, shlex, shutil, signal, socket, subprocess, sys, tempfile, threading, time, webbrowser
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote, urlencode
@@ -25,6 +25,7 @@ RAC = {
                          '--db-name="$2" --db-user="$3" --db-pwd="$4" --locale=ru --create-database'),
     "drop": RAC_PRE + '$R infobase drop --cluster=$C --infobase="$1" --infobase-user="$2" --infobase-pwd="$3" ${4:+"$4"}',
     "kill": RAC_PRE + '$R session terminate --cluster=$C --session="$1"',
+    "kill_many": RAC_PRE + 'for S in "$@"; do $R session terminate --cluster=$C --session="$S" || exit $?; done',
 }
 
 
@@ -250,6 +251,58 @@ def list_files(kind):
     return {"dir": d, "files": out, "tree": walk_files(d)}
 
 
+def manage_backup_files(body):
+    """Удаляет файл или очищает выбранную папку только внутри BACKUP_DIR."""
+    operation = str(body.get("operation") or "")
+    relative = str(body.get("path") or "")
+    if operation not in ("delete_file", "clean_folder"):
+        raise ValueError("неизвестная операция с файлами")
+    if not relative or len(relative) > 1000 or relative.startswith(("/", "\\\\")) or "\x00" in relative:
+        raise ValueError("недопустимый путь")
+    parts = relative.split("/")
+    if any(not part or part in (".", "..") or part.startswith(".") or
+           any(ord(ch) < 32 or ch in "\\\\:" for ch in part) for part in parts):
+        raise ValueError("недопустимый путь")
+    root = os.path.realpath(data_dir("backups"))
+    target = os.path.join(root, *parts)
+    # Не допускаем символьные ссылки ни в одном компоненте пути.
+    current = root
+    for part in parts:
+        current = os.path.join(current, part)
+        if os.path.islink(current):
+            raise ValueError("операции с символическими ссылками запрещены")
+    resolved = os.path.realpath(target)
+    if not resolved.startswith(root + os.sep):
+        raise ValueError("нельзя выходить за пределы каталога резервных копий")
+    if operation == "delete_file":
+        if not os.path.isfile(target):
+            raise ValueError("файл не найден")
+        os.remove(target)
+        return {"ok": True, "operation": operation, "path": relative}
+    if not os.path.isdir(target):
+        raise ValueError("папка не найдена")
+    removed = {"files": 0, "folders": 0}
+    def clear_visible(directory):
+        for entry in os.scandir(directory):
+            # Скрытые временные файлы загрузки и ссылки не затрагиваем.
+            if entry.name.startswith(".") or entry.is_symlink():
+                continue
+            if entry.is_dir(follow_symlinks=False):
+                clear_visible(entry.path)
+                try:
+                    os.rmdir(entry.path)
+                    removed["folders"] += 1
+                except OSError:
+                    # Оставляем каталоги со скрытыми/защищёнными элементами.
+                    pass
+            elif entry.is_file(follow_symlinks=False):
+                os.remove(entry.path)
+                removed["files"] += 1
+    clear_visible(target)
+    return {"ok": True, "operation": operation, "path": relative,
+            "removed_files": removed["files"], "removed_folders": removed["folders"]}
+
+
 # ---------------- фоновые задачи ----------------
 class Job:
     MAX_LINES = 3000
@@ -376,6 +429,11 @@ def do_action(body):
                     if len(v) > 400 or not os.path.isabs(v) or not os.path.isdir(v):
                         raise ValueError("папка для %s не найдена: %s" % (label, v))
                 args.append(v)
+            # Версия платформы задаётся в диалоге сборки и сохраняется в .env.
+            version = str(body.get("onec_version") or read_env(project("server")).get("ONEC_VERSION") or "").strip()
+            if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", version):
+                raise ValueError("версия 1С должна быть в формате 8.5.1.1522")
+            write_env_value(os.path.join(project("server"), ".env"), "ONEC_VERSION", version)
             # Лимиты контейнеров сохраняются в .env и применяются при запуске/пересоздании.
             limits = (
                 ("memory", "SERVER_MEMORY_LIMIT", project("server")),
@@ -392,11 +450,16 @@ def do_action(body):
         proj = need(body, "project")
         if proj != "server":
             raise ValueError("доступна только серверная часть")
-        return script_job("Обновление Docker-образа (%s)" % proj, proj, "update-image.sh")
+        version = need(body, "onec_version", re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$"), 32)
+        write_env_value(os.path.join(project("server"), ".env"), "ONEC_VERSION", version)
+        return script_job("Обновление Docker-образов (1С %s + PostgreSQL)" % version,
+                          proj, "update-image.sh")
     if a == "recreate_server":
         d = project("server")
-        return run_job("Пересоздание контейнера onec-server с новыми настройками",
-                       cfg["docker"] + ["compose", "up", "-d", "--force-recreate", "onec-server"], cwd=d)
+        version = need(body, "onec_version", re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$"), 32)
+        write_env_value(os.path.join(d, ".env"), "ONEC_VERSION", version)
+        return script_job("Сборка образа 1С %s и пересоздание onec-server" % version,
+                          "server", "recreate-server.sh")
     if a == "set_memory":
         val = need(body, "limit").lower()
         if not MEM_RE.match(val):
@@ -405,6 +468,16 @@ def do_action(body):
         write_env_value(os.path.join(d, ".env"), "SERVER_MEMORY_LIMIT", val)
         title = "Память сервера 1С: без лимита" if val == "0" else "Память сервера 1С: %s" % val
         return run_job(title, cfg["docker"] + ["compose", "up", "-d", "onec-server"], cwd=d)
+    if a == "start_containers":
+        d = project("server")
+        if not cfg["docker"]:
+            raise ValueError("Docker недоступен для этого пользователя")
+        if not os.path.isfile(os.path.join(d, ".env")):
+            raise ValueError("Сначала настройте файл .env сервера")
+        if not read_env(d).get("POSTGRES_PASSWORD"):
+            raise ValueError("Задайте уникальный POSTGRES_PASSWORD в .env до создания контейнеров")
+        return run_job("Создание контейнеров PostgreSQL и сервера 1С",
+                       cfg["docker"] + ["compose", "up", "-d", "postgres", "onec-server"], cwd=d)
     if a == "start_server":
         return script_job("Запуск сервера и создание базы", "server", "start.sh")
     if a == "start_server_with_dt":
@@ -428,6 +501,27 @@ def do_action(body):
                           "start-with-dt.sh", ib, filename, uploaded_file, db_name, db_user, db_pwd)
     if a == "backup_dt":
         ib = need(body, "ib", NAME_RE)
+        # Защита на стороне сервера: выгрузка запрещена, пока в базе есть сеансы.
+        # При ошибке проверки также запрещаем операцию (fail closed).
+        if not cfg["docker"]:
+            raise ValueError("Docker недоступен: невозможно проверить активные сеансы")
+        sessions_result = dk("exec", "onec-server", "bash", "-c", RAC["sessions"], timeout=30)
+        if sessions_result.returncode != 0:
+            raise ValueError("Не удалось проверить активные сеансы: %s" %
+                             (sessions_result.stderr.strip() or sessions_result.stdout.strip()))
+        bases_result = dk("exec", "onec-server", "bash", "-c", RAC["infobases"], timeout=30)
+        if bases_result.returncode != 0:
+            raise ValueError("Не удалось определить информационную базу: %s" %
+                             (bases_result.stderr.strip() or bases_result.stdout.strip()))
+        base_ids = [x.get("infobase") for x in parse_rac(bases_result.stdout)
+                    if x.get("name") == ib and x.get("infobase")]
+        if not base_ids:
+            raise ValueError("Информационная база «%s» не найдена в кластере" % ib)
+        active = [x for x in parse_rac(sessions_result.stdout)
+                  if x.get("infobase") in base_ids]
+        if active:
+            raise ValueError("В базе «%s» активны пользователи (%d сеанс(ов)). Завершите их и обновите список." %
+                             (ib, len(active)))
         user, pwd = str(body.get("user", "")).strip(), str(body.get("pwd", ""))
         args = [ib] + ([user, pwd] if user else [])
         return script_job("Выгрузка .dt базы %s" % ib, "server", "backup.sh", *args)
@@ -595,6 +689,18 @@ def do_action(body):
                        "--drop-database" if body.get("drop_db") else "")
     if a == "session_kill":
         return rac_job("Завершение сеанса", "kill", need(body, "id", UUID_RE))
+    if a == "session_kill_many":
+        ids = body.get("ids")
+        if not isinstance(ids, list) or not ids or len(ids) > 500:
+            raise ValueError("список сеансов пуст или слишком велик")
+        valid_ids = []
+        for value in ids:
+            sid = str(value).strip()
+            if not UUID_RE.fullmatch(sid):
+                raise ValueError("получен некорректный идентификатор сеанса")
+            if sid not in valid_ids:
+                valid_ids.append(sid)
+        return rac_job("Завершение сеансов: %d" % len(valid_ids), "kill_many", *valid_ids)
     raise ValueError("неизвестное действие")
 
 
@@ -725,7 +831,101 @@ def backup_schedule_snapshot():
             for name, item in credentials.items() if isinstance(item, dict)
         }
         result["running"] = backup_running
+        with backup_runs_lock:
+            result["runs"] = [{"id": x["id"], "base": x["base"], "kind": x["kind"],
+                "status": x["status"], "result": x.get("result", "")}
+                for x in backup_runs.values()
+                if x.get("status") not in ("Завершено", "Остановлено", "Ошибка")]
         return result
+
+
+def stop_automation_request(body):
+    """Отключает выбранное расписание, не прерывая уже выполняющуюся операцию."""
+    kind = body.get("type")
+    if kind in ("daily_backup_base", "monthly_backup_base"):
+        base = body.get("base")
+        if not isinstance(base, str) or not NAME_RE.fullmatch(base):
+            raise ValueError("Не указана корректная база 1С")
+        monthly = kind == "monthly_backup_base"
+        disabled_key = "disabled_monthly_bases" if monthly else "disabled_daily_bases"
+        with backup_schedule_lock:
+            disabled = set(backup_schedule.get(disabled_key) or [])
+            disabled.add(base)
+            backup_schedule[disabled_key] = sorted(disabled)
+            save_backup_schedule()
+        stopped = False
+        run_kind = "monthly" if monthly else "daily"
+        with backup_runs_lock:
+            for item in backup_runs.values():
+                if item.get("base") == base and item.get("kind") == run_kind and item.get("status") not in ("Завершено", "Остановлено", "Ошибка"):
+                    item["cancel"].set()
+                    proc = item.get("process")
+                    if proc and proc.poll() is None:
+                        try: os.killpg(proc.pid, signal.SIGTERM)
+                        except Exception:
+                            try: proc.terminate()
+                            except Exception: pass
+                    stopped = True
+        return {"ok": True, "running": stopped, "base": base}
+    if kind == "daily_backup":
+        with backup_schedule_lock:
+            backup_schedule["enabled"] = False
+            backup_schedule["next_run"] = None
+            if not backup_schedule.get("monthly_enabled"):
+                backup_schedule["last_result"] = "Ежедневное резервное копирование выключено"
+            save_backup_schedule()
+            return {"ok": True, "running": backup_running}
+    if kind == "monthly_backup":
+        with backup_schedule_lock:
+            backup_schedule["monthly_enabled"] = False
+            backup_schedule["monthly_next_run"] = None
+            if not backup_schedule.get("enabled"):
+                backup_schedule["last_result"] = "Ежемесячное резервное копирование выключено"
+            save_backup_schedule()
+            return {"ok": True, "running": backup_running}
+    if kind == "update_base":
+        base = body.get("base")
+        if not isinstance(base, str) or not NAME_RE.fullmatch(base):
+            raise ValueError("Не указана корректная база 1С")
+        with update_schedule_lock:
+            update_schedule["bases"] = [x for x in update_schedule.get("bases", []) if x != base]
+            update_schedule["base"] = update_schedule["bases"][0] if update_schedule["bases"] else ""
+            if not update_schedule["bases"]:
+                update_schedule["enabled"] = False
+                update_schedule["next_run"] = None
+            update_schedule["last_result"] = "Автоматизация обновления базы %s выключена" % base
+            save_update_schedule()
+        stopped = False
+        with update_runs_lock:
+            for item in update_runs.values():
+                if item.get("base") == base and item.get("status") not in ("Завершено", "Остановлено", "Ошибка"):
+                    item["cancel"].set()
+                    proc = item.get("process")
+                    if proc and proc.poll() is None:
+                        try: os.killpg(proc.pid, signal.SIGTERM)
+                        except Exception:
+                            try: proc.terminate()
+                            except Exception: pass
+                    stopped = True
+        return {"ok": True, "running": stopped, "base": base}
+    if kind == "update":
+        with update_schedule_lock:
+            update_schedule["enabled"] = False
+            update_schedule["next_run"] = None
+            update_schedule["last_result"] = "Автоматическое обновление выключено"
+            save_update_schedule()
+        with update_runs_lock:
+            for item in update_runs.values():
+                if item.get("status") not in ("Завершено", "Остановлено", "Ошибка"):
+                    item["cancel"].set()
+                    proc = item.get("process")
+                    if proc and proc.poll() is None:
+                        try: os.killpg(proc.pid, signal.SIGTERM)
+                        except Exception:
+                            try: proc.terminate()
+                            except Exception: pass
+        return {"ok": True, "running": update_running}
+    raise ValueError("Неизвестный тип автоматизации")
 
 
 def save_backup_schedule_request(body):
@@ -770,6 +970,9 @@ def save_backup_schedule_request(body):
                 credentials.pop(base_name, None)
         backup_schedule["credentials"] = credentials
         backup_schedule["selected_bases"] = selected
+        # Повторное сохранение расписания включает выбранные базы обратно.
+        backup_schedule["disabled_daily_bases"] = []
+        backup_schedule["disabled_monthly_bases"] = []
         backup_schedule["enabled"] = enabled
         backup_schedule["daily_time"] = clock_time
         backup_schedule["monthly_enabled"] = monthly_enabled
@@ -834,7 +1037,7 @@ def rac_call(*args, timeout=60):
     return result.stdout
 
 
-def lock_infobase_for_backup(base_name, credential):
+def lock_infobase_for_backup(base_name, credential, keep_sessions_denied=False):
     """Запрещает новые сеансы и регламентные задания, завершает текущие сеансы."""
     username = (credential or {}).get("username", "").strip()
     password = (credential or {}).get("password", "")
@@ -870,8 +1073,11 @@ def lock_infobase_for_backup(base_name, credential):
             ids = [item.get("session") for item in sessions if item.get("session")]
             if not ids:
                 print("[%s] Все пользовательские сеансы завершены" % base_name, flush=True)
-                # После завершения сеансов сразу разрешаем вход пользователей.
-                # Регламентные задания остаются запрещены до конца выгрузки .dt.
+                if keep_sessions_denied:
+                    print("[%s] Новые подключения и регламентные задания остаются запрещены на время операции" % base_name, flush=True)
+                    return {"cluster": cluster, "infobase": infobase_id, "auth": auth,
+                            "locked": True, "sessions_reenabled": False}
+                # Для выгрузки .dt разрешаем новые сеансы, но оставляем регламентные задания запрещёнными.
                 rac_call("infobase", "update", *common, *auth,
                          "--sessions-deny=off", "--scheduled-jobs-deny=on",
                          "--permission-code=" + permission_code)
@@ -909,8 +1115,8 @@ def unlock_infobase_after_backup(base_name, lock_info):
 
 # ---------------- еженедельное автоматическое обновление .cf ----------------
 update_schedule_lock = threading.Lock()
-update_schedule = {"enabled": False, "base": "", "yandex_url": "", "weekday": 6,
-                   "weekly_time": "03:00", "username": "", "password": "",
+update_schedule = {"enabled": False, "base": "", "bases": [], "terminate_users": False, "yandex_url": "", "weekday": 6,
+                   "weekly_time": "03:00", "username": "", "password": "", "db_password": "",
                    "next_run": None, "last_run": None, "last_result": "Расписание не настроено"}
 update_schedule_path = None
 update_running = False
@@ -940,6 +1146,27 @@ def load_update_schedule():
             data = json.load(f)
         if isinstance(data, dict):
             update_schedule.update(data)
+            update_schedule["terminate_users"] = update_schedule.get("terminate_users") is True
+            saved_bases = update_schedule.get("bases")
+            if not isinstance(saved_bases, list) or not saved_bases:
+                legacy_base = str(update_schedule.get("base", "")).strip()
+                saved_bases = [legacy_base] if legacy_base and NAME_RE.fullmatch(legacy_base) else []
+            update_schedule["bases"] = list(dict.fromkeys(
+                str(name).strip() for name in saved_bases
+                if isinstance(name, str) and NAME_RE.fullmatch(name.strip())
+            ))
+            update_schedule["base"] = update_schedule["bases"][0] if update_schedule["bases"] else ""
+            saved_credentials = update_schedule.get("credentials")
+            if not isinstance(saved_credentials, dict):
+                saved_credentials = {}
+            legacy = {
+                "username": str(update_schedule.get("username", "")),
+                "password": str(update_schedule.get("password", "")),
+                "db_password": str(update_schedule.get("db_password", ""))
+            }
+            for name in update_schedule["bases"]:
+                saved_credentials.setdefault(name, dict(legacy))
+            update_schedule["credentials"] = saved_credentials
             if not isinstance(update_schedule.get("weekday"), int) or not 0 <= update_schedule["weekday"] <= 6:
                 update_schedule["weekday"] = 6
             if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", str(update_schedule.get("weekly_time", ""))):
@@ -952,38 +1179,108 @@ def load_update_schedule():
 def update_schedule_snapshot():
     with update_schedule_lock:
         result = dict(update_schedule)
-        result["password_set"] = bool(result.pop("password", ""))
+        credentials = result.pop("credentials", {})
+        result.pop("password", None)
+        result.pop("db_password", None)
+        result.pop("username", None)
+        result["credential_status"] = {
+            name: {
+                "username": str((item or {}).get("username", "")),
+                "password_set": bool((item or {}).get("password")),
+                "db_password_set": bool((item or {}).get("db_password"))
+            }
+            for name, item in credentials.items() if isinstance(item, dict)
+        }
         result["running"] = update_running
+        with update_runs_lock:
+            result["runs"] = [{"id": x["id"], "base": x["base"], "status": x["status"],
+                "result": x.get("result", ""), "started_at": x.get("started_at")}
+                for x in update_runs.values()
+                if x.get("status") not in ("Завершено", "Остановлено", "Ошибка")]
         return result
 
 def save_update_schedule_request(body):
     enabled = body.get("enabled") is True
-    base = str(body.get("base", "")).strip()
+    raw_bases = body.get("bases")
+    if raw_bases is None:
+        raw_bases = [body.get("base", "")]
+    if not isinstance(raw_bases, list):
+        raise ValueError("Выберите одну или несколько информационных баз 1С")
+    selected_bases = list(dict.fromkeys(
+        str(name).strip() for name in raw_bases
+        if isinstance(name, str) and NAME_RE.fullmatch(name.strip())
+    ))
+    base = selected_bases[0] if selected_bases else ""
     url = str(body.get("yandex_url", "")).strip()
-    username = str(body.get("username", "")).strip()
-    password = body.get("password", "")
+    raw_credentials = body.get("credentials", {})
+    if not isinstance(raw_credentials, dict):
+        raise ValueError("Некорректные учётные данные информационных баз")
+    terminate_users = body.get("terminate_users") is True
     weekday = body.get("weekday", 6)
     clock_time = body.get("weekly_time", "03:00")
-    if enabled and not NAME_RE.fullmatch(base): raise ValueError("Выберите информационную базу 1С")
+    if enabled and not selected_bases:
+        raise ValueError("Выберите хотя бы одну информационную базу 1С")
     if enabled:
         parsed = urlparse(url)
         if parsed.scheme != "https" or (parsed.hostname or "").lower() not in {"disk.yandex.ru","yadi.sk","disk.yandex.com","disk.yandex.kz","disk.yandex.com.tr"} or not parsed.path.startswith(("/d/","/i/")) or parsed.username or parsed.password:
             raise ValueError("Укажите публичную HTTPS-ссылку на файл .cf в Яндекс Диске")
-        if not username or not password and not update_schedule.get("password"):
-            raise ValueError("Укажите пользователя и пароль администратора 1С")
-    try: weekday = int(weekday)
-    except (TypeError, ValueError): raise ValueError("Некорректный день недели")
-    if weekday < 0 or weekday > 6: raise ValueError("Некорректный день недели")
+    try:
+        weekday = int(weekday)
+    except (TypeError, ValueError):
+        raise ValueError("Некорректный день недели")
+    if weekday < 0 or weekday > 6:
+        raise ValueError("Некорректный день недели")
     if not isinstance(clock_time, str) or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", clock_time):
         raise ValueError("Укажите время в формате ЧЧ:ММ")
-    if not isinstance(password, str) or len(password) > 1024 or len(username) > 256:
-        raise ValueError("Слишком длинные учётные данные")
+
     with update_schedule_lock:
-        old = update_schedule.get("password", "")
-        update_schedule.update({"enabled":enabled, "base":base, "yandex_url":url,
-            "weekday":weekday, "weekly_time":clock_time, "username":username,
-            "password":password or old, "next_run":next_weekly_update(weekday, clock_time) if enabled else None,
-            "last_result":"Еженедельное расписание сохранено" if enabled else "Автоматическое обновление выключено"})
+        old_credentials = update_schedule.get("credentials")
+        if not isinstance(old_credentials, dict):
+            old_credentials = {}
+        # Старые расписания с общими реквизитами автоматически переносятся на выбранные базы.
+        legacy = {
+            "username": str(update_schedule.get("username", "")),
+            "password": str(update_schedule.get("password", "")),
+            "db_password": str(update_schedule.get("db_password", ""))
+        }
+        credentials = {name: dict(value) for name, value in old_credentials.items()
+                       if isinstance(name, str) and isinstance(value, dict)}
+        for name in selected_bases:
+            previous = credentials.get(name, {})
+            supplied = raw_credentials.get(name, {})
+            if not isinstance(supplied, dict):
+                raise ValueError("Некорректные учётные данные базы " + name)
+            username = supplied.get("username", previous.get("username", legacy["username"]))
+            password = supplied.get("password", "")
+            db_password = supplied.get("db_password", "")
+            if not isinstance(username, str) or not isinstance(password, str) or not isinstance(db_password, str):
+                raise ValueError("Некорректные учётные данные базы " + name)
+            username = username.strip()
+            if len(username) > 256 or len(password) > 1024 or len(db_password) > 1024:
+                raise ValueError("Слишком длинные учётные данные базы " + name)
+            credentials[name] = {
+                "username": username or previous.get("username") or legacy["username"],
+                "password": password or previous.get("password") or legacy["password"],
+                "db_password": db_password or previous.get("db_password") or legacy["db_password"]
+            }
+        if enabled:
+            for name in selected_bases:
+                item = credentials.get(name, {})
+                if not item.get("username") or not item.get("password"):
+                    raise ValueError("Для базы %s укажите пользователя и пароль 1С" % name)
+                if not item.get("db_password"):
+                    raise ValueError("Для базы %s укажите пароль PostgreSQL" % name)
+        update_schedule.update({
+            "enabled": enabled, "base": base, "bases": selected_bases,
+            "credentials": credentials, "terminate_users": terminate_users,
+            "yandex_url": url, "weekday": weekday, "weekly_time": clock_time,
+            "next_run": next_weekly_update(weekday, clock_time) if enabled else None,
+            "last_result": "Еженедельное расписание сохранено" if enabled else "Автоматическое обновление выключено"
+        })
+        # Старые общие поля больше не используются после миграции.
+        update_schedule.pop("username", None)
+        update_schedule.pop("password", None)
+        update_schedule.pop("db_password", None)
         save_update_schedule()
     return update_schedule_snapshot()
 
@@ -1024,125 +1321,234 @@ def download_update_cf(public_url, base):
         raise
     return filename, dest
 
-def run_weekly_update():
+update_runs_lock = threading.Lock()
+update_runs = {}
+
+def run_weekly_update_base(base, settings, run_id):
     global update_running
-    with update_schedule_lock:
-        settings = dict(update_schedule)
-    base = settings["base"]
-    if not cfg.get("docker"): raise RuntimeError("Docker недоступен")
-    clusters = parse_rac(rac_call("cluster","list"))
-    cluster = next((x.get("cluster") for x in clusters if x.get("cluster")),None)
-    if not cluster: raise RuntimeError("Кластер 1С не найден")
-    bases = parse_rac(rac_call("infobase","summary","list","--cluster="+cluster))
-    info = next((x for x in bases if (x.get("name") or x.get("Name")) == base),None)
-    base_id = (info or {}).get("infobase")
-    if not base_id: raise RuntimeError("Информационная база %s не найдена" % base)
-    sessions = parse_rac(rac_call("session","list","--cluster="+cluster))
-    active = [x for x in sessions if x.get("infobase") == base_id]
-    if active: raise RuntimeError("Обновление отменено: в базе %s активны сеансы (%d). Пользователи не отключались." % (base,len(active)))
-    filename, path = download_update_cf(settings["yandex_url"],base)
-    command = ["bash",os.path.join(cfg["server_dir"],"import.sh"),base,filename,"cf",
-               settings.get("username",""),settings.get("password",""),"","","", ""]
-    env = os.environ.copy(); env["DOCKER"] = " ".join(cfg["docker"])
-    result = subprocess.run(command,cwd=cfg["server_dir"],env=env,capture_output=True,text=True,errors="replace",timeout=6*3600)
-    if result.stdout: print(result.stdout[-12000:],flush=True)
-    if result.stderr: print(result.stderr[-6000:],flush=True)
-    if result.returncode: raise RuntimeError("Скрипт обновления завершился с кодом %d: %s" % (result.returncode,(result.stderr or result.stdout)[-1500:]))
-    return "База %s успешно обновлена из %s" % (base,filename)
+    run = update_runs[run_id]
+    lock_info = None
+    try:
+        if run["cancel"].is_set(): raise RuntimeError("Остановлено пользователем")
+        if not cfg.get("docker"): raise RuntimeError("Docker недоступен")
+        run["status"] = "Подготовка"
+        clusters = parse_rac(rac_call("cluster", "list"))
+        cluster = next((x.get("cluster") for x in clusters if x.get("cluster")), None)
+        if not cluster: raise RuntimeError("Кластер 1С не найден")
+        available = parse_rac(rac_call("infobase", "summary", "list", "--cluster=" + cluster))
+        by_name = {(x.get("name") or x.get("Name")): x.get("infobase") for x in available}
+        if not by_name.get(base): raise RuntimeError("Информационная база не найдена")
+        sessions = parse_rac(rac_call("session", "list", "--cluster=" + cluster))
+        active = [x for x in sessions if x.get("infobase") == by_name[base]]
+        if active and not settings.get("terminate_users"):
+            raise RuntimeError("обнаружены активные сеансы (%d)" % len(active))
+        credential = (settings.get("credentials") or {}).get(base, {})
+        if not isinstance(credential, dict): credential = {}
+        if settings.get("terminate_users"):
+            lock_info = lock_infobase_for_backup(base, {"username": credential.get("username", ""),
+                "password": credential.get("password", "")}, keep_sessions_denied=True)
+        if run["cancel"].is_set(): raise RuntimeError("Остановлено пользователем")
+        run["status"] = "Скачивание .cf"
+        filename, path = download_update_cf(settings["yandex_url"], base)
+        if run["cancel"].is_set(): raise RuntimeError("Остановлено пользователем")
+        command = ["bash", os.path.join(cfg["server_dir"], "import.sh"), base, filename, "cf",
+                   credential.get("username", ""), credential.get("password", ""), "",
+                   credential.get("db_password", ""), "", "", ""]
+        env = os.environ.copy()
+        env["DOCKER"] = " ".join(cfg["docker"])
+        run["status"] = "Обновление"
+        with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as stdout_file, tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as stderr_file:
+            proc = subprocess.Popen(command, cwd=cfg["server_dir"], env=env, stdout=stdout_file,
+                stderr=stderr_file, text=True, errors="replace", start_new_session=True)
+            run["process"] = proc
+            while proc.poll() is None:
+                if run["cancel"].wait(1):
+                    try:
+                        os.killpg(proc.pid, signal.SIGTERM)
+                        proc.wait(timeout=10)
+                    except Exception:
+                        try: os.killpg(proc.pid, signal.SIGKILL)
+                        except Exception: proc.kill()
+                        proc.wait()
+                    raise RuntimeError("Остановлено пользователем")
+            stdout_file.seek(0)
+            stderr_file.seek(0)
+            stdout = stdout_file.read()
+            stderr = stderr_file.read()
+            if stdout: print("[%s] %s" % (base, stdout[-12000:]), flush=True)
+            if stderr: print("[%s] %s" % (base, stderr[-6000:]), flush=True)
+            if proc.returncode:
+                raise RuntimeError("скрипт завершился с кодом %d: %s" % (proc.returncode, (stderr or stdout)[-1500:]))
+        run["result"] = "Обновление успешно завершено"
+        run["status"] = "Завершено"
+    except Exception as e:
+        run["result"] = str(e)
+        run["status"] = "Остановлено" if run["cancel"].is_set() else "Ошибка"
+    finally:
+        run["process"] = None
+        if lock_info:
+            try: unlock_infobase_after_backup(base, lock_info)
+            except Exception as e:
+                run["result"] = (run.get("result") or "") + "; НЕ УДАЛОСЬ СНЯТЬ БЛОКИРОВКУ: " + str(e)
+                run["status"] = "Ошибка"
+        with update_schedule_lock:
+            update_schedule["last_run"] = time.time()
+            update_schedule["last_result"] = "%s: %s" % (base, run.get("result", run["status"]))
+            save_update_schedule()
+        run["finished_at"] = time.time()
+        with update_runs_lock:
+            update_running = any(x.get("status") not in ("Завершено", "Остановлено", "Ошибка") for x in update_runs.values())
 
 def automatic_update_loop():
     global update_running
     while True:
-        time.sleep(10)
+        time.sleep(5)
         with update_schedule_lock:
             due = bool(update_schedule.get("enabled") and update_schedule.get("next_run") and time.time() >= update_schedule["next_run"])
             if not due or update_running or backup_running: continue
-            update_running = True
-            update_schedule["next_run"] = next_weekly_update(update_schedule["weekday"],update_schedule["weekly_time"])
+            settings = dict(update_schedule)
+            bases = list(dict.fromkeys(settings.get("bases") or ([settings.get("base")] if settings.get("base") else [])))
+            update_schedule["next_run"] = next_weekly_update(update_schedule["weekday"], update_schedule["weekly_time"])
             save_update_schedule()
-        try: summary = run_weekly_update()
-        except Exception as e: summary = "Ошибка автоматического обновления: " + str(e)
-        finally:
-            with update_schedule_lock:
-                update_schedule["last_run"] = time.time()
-                update_schedule["last_result"] = summary if "summary" in locals() else "Ошибка автоматического обновления"
-                update_running = False
-                save_update_schedule()
+        started = []
+        with update_runs_lock:
+            for base in bases:
+                run_id = secrets.token_urlsafe(12)
+                update_runs[run_id] = {"id": run_id, "base": base, "status": "Ожидает запуска",
+                    "result": "", "started_at": time.time(), "finished_at": None,
+                    "process": None, "cancel": threading.Event()}
+                started.append((base, run_id))
+            update_running = bool(started)
+        for base, run_id in started:
+            threading.Thread(target=run_weekly_update_base, args=(base, settings, run_id),
+                daemon=True, name="update-" + base).start()
+
+backup_runs_lock = threading.Lock()
+backup_runs = {}
+
+def run_backup_base(base, monthly_run, maximum, run_id):
+    global backup_running
+    run = backup_runs[run_id]
+    lock_info = None
+    try:
+        if run["cancel"].is_set(): raise RuntimeError("Остановлено пользователем")
+        run["status"] = "Подготовка"
+        backup_env = os.environ.copy()
+        backup_env["DOCKER"] = " ".join(cfg["docker"])
+        with backup_schedule_lock:
+            credential = dict((backup_schedule.get("credentials") or {}).get(base, {}))
+        lock_info = lock_infobase_for_backup(base, credential)
+        if run["cancel"].is_set(): raise RuntimeError("Остановлено пользователем")
+        command = ["bash", os.path.join(cfg["server_dir"], "backup.sh"), base,
+                   credential.get("username", ""), credential.get("password", "")]
+        run["status"] = "Выгрузка .dt"
+        with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as stdout_file, tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as stderr_file:
+            proc = subprocess.Popen(command, cwd=cfg["server_dir"], env=backup_env, stdout=stdout_file,
+                stderr=stderr_file, text=True, errors="replace", start_new_session=True)
+            run["process"] = proc
+            while proc.poll() is None:
+                if run["cancel"].wait(1):
+                    try:
+                        os.killpg(proc.pid, signal.SIGTERM)
+                        proc.wait(timeout=10)
+                    except Exception:
+                        try: os.killpg(proc.pid, signal.SIGKILL)
+                        except Exception: proc.kill()
+                        proc.wait()
+                    raise RuntimeError("Остановлено пользователем")
+            stdout_file.seek(0)
+            stderr_file.seek(0)
+            stdout, stderr = stdout_file.read(), stderr_file.read()
+        if stdout: print("[%s] %s" % (base, stdout[-12000:]), flush=True)
+        if stderr: print("[%s] %s" % (base, stderr[-6000:]), flush=True)
+        if proc.returncode:
+            raise RuntimeError("backup.sh завершился с кодом %d: %s" % (proc.returncode, (stderr or stdout)[-1500:]))
+        if run["cancel"].is_set(): raise RuntimeError("Остановлено пользователем")
+        if monthly_run:
+            monthly_path = move_to_monthly(base)
+            run["result"] = "Месячная копия сохранена: " + monthly_path
+        else:
+            prune_regular_backups(base, maximum)
+            run["result"] = "Резервная копия успешно создана"
+        run["status"] = "Завершено"
+    except Exception as e:
+        run["result"] = str(e)
+        run["status"] = "Остановлено" if run["cancel"].is_set() else "Ошибка"
+    finally:
+        run["process"] = None
+        if lock_info:
+            try: unlock_infobase_after_backup(base, lock_info)
+            except Exception as e:
+                run["result"] = (run.get("result") or "") + "; НЕ УДАЛОСЬ СНЯТЬ БЛОКИРОВКУ: " + str(e)
+                run["status"] = "Ошибка"
+        with backup_schedule_lock:
+            backup_schedule["last_run"] = time.time()
+            backup_schedule["last_result"] = "%s (%s): %s" % (base, "месячная" if monthly_run else "ежедневная",
+                run.get("result", run["status"]))
+            save_backup_schedule()
+        with backup_runs_lock:
+            backup_running = any(x.get("status") not in ("Завершено", "Остановлено", "Ошибка") for x in backup_runs.values())
 
 def automatic_backup_loop():
     global backup_running
     while True:
-        time.sleep(15)
+        time.sleep(10)
         now = time.time()
         with backup_schedule_lock:
             daily_due = bool(backup_schedule.get("enabled") and backup_schedule.get("next_run")
                              and now >= backup_schedule["next_run"])
             monthly_due = bool(backup_schedule.get("monthly_enabled") and backup_schedule.get("monthly_next_run")
                                and now >= backup_schedule["monthly_next_run"])
-            if (not daily_due and not monthly_due) or backup_running or update_running:
+            if (not daily_due and not monthly_due) or update_running:
                 continue
-            backup_running = True
             monthly_run = monthly_due
             if daily_due:
                 backup_schedule["next_run"] = next_daily_backup(backup_schedule.get("daily_time", "02:00"))
             if monthly_due:
                 backup_schedule["monthly_next_run"] = next_monthly_backup()
             maximum = int(backup_schedule.get("max_backups", 10))
+            requested_bases = list(backup_schedule.get("selected_bases") or [])
+            disabled_key = "disabled_monthly_bases" if monthly_run else "disabled_daily_bases"
+            disabled = set(backup_schedule.get(disabled_key) or [])
             save_backup_schedule()
-        result_lines = []
+        if not cfg.get("docker"):
+            with backup_schedule_lock:
+                backup_schedule["last_result"] = "Ошибка автоматического бэкапа: Docker недоступен"
+                save_backup_schedule()
+            continue
+        command = cfg["docker"] + ["exec", "onec-server", "bash", "-lc", RAC["infobases"]]
         try:
-            if not cfg.get("docker"):
-                raise RuntimeError("Docker недоступен")
-            command = cfg["docker"] + ["exec", "onec-server", "bash", "-lc", RAC["infobases"]]
             result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=60)
             if result.returncode:
                 raise RuntimeError((result.stderr or result.stdout).strip() or "не удалось получить список баз 1С")
-            available = []
-            for item in parse_rac(result.stdout):
-                name = item.get("name") or item.get("Name")
-                if name and NAME_RE.fullmatch(name):
-                    available.append(name)
-            with backup_schedule_lock:
-                requested_bases = list(backup_schedule.get("selected_bases") or [])
-            bases = [name for name in requested_bases if name in available]
-            if not bases:
-                raise RuntimeError("Не выбраны доступные базы для резервного копирования")
-            for name in bases:
-                backup_env = os.environ.copy()
-                backup_env["DOCKER"] = " ".join(cfg["docker"])
-                with backup_schedule_lock:
-                    credential = (backup_schedule.get("credentials") or {}).get(name, {})
-                lock_info = lock_infobase_for_backup(name, credential)
-                proc = None
-                try:
-                    proc = subprocess.run(["bash", os.path.join(cfg["server_dir"], "backup.sh"), name,
-                                           credential.get("username", ""), credential.get("password", "")],
-                                          cwd=cfg["server_dir"], env=backup_env, capture_output=True, text=True,
-                                          errors="replace", timeout=6 * 3600)
-                    result_lines.append("[%s] %s" % (name, "OK" if proc.returncode == 0 else "ОШИБКА"))
-                    if proc.stdout:
-                        result_lines.append(proc.stdout[-5000:])
-                    if proc.stderr:
-                        result_lines.append(proc.stderr[-2000:])
-                    if proc.returncode:
-                        raise RuntimeError("Ошибка резервного копирования базы %s" % name)
-                finally:
-                    unlock_infobase_after_backup(name, lock_info)
-                if monthly_run:
-                    monthly_path = move_to_monthly(name)
-                    result_lines.append("[%s] Месячная копия сохранена: %s" % (name, monthly_path))
-                else:
-                    prune_regular_backups(name, maximum)
-            summary = ("Ежемесячная копия создана: " if monthly_run else "Успешно: ") + ", ".join(bases)
+            available = {item.get("name") or item.get("Name") for item in parse_rac(result.stdout)}
+            bases = [name for name in requested_bases if name in available and name not in disabled]
         except Exception as e:
-            summary = "Ошибка автоматического бэкапа: " + str(e)
-        finally:
             with backup_schedule_lock:
-                backup_schedule["last_run"] = time.time()
-                backup_schedule["last_result"] = summary
-                backup_running = False
+                backup_schedule["last_result"] = "Ошибка автоматического бэкапа: " + str(e)
                 save_backup_schedule()
-        print("\\n".join(result_lines[-30:]), flush=True)
+            continue
+        if not bases:
+            with backup_schedule_lock:
+                backup_schedule["last_result"] = "Нет выбранных доступных баз для резервного копирования"
+                save_backup_schedule()
+            continue
+        started = []
+        with backup_runs_lock:
+            active_pairs = {(x["base"], x["kind"]) for x in backup_runs.values()
+                if x.get("status") not in ("Завершено", "Остановлено", "Ошибка")}
+            kind = "monthly" if monthly_run else "daily"
+            for base in bases:
+                if (base, kind) in active_pairs: continue
+                run_id = secrets.token_urlsafe(12)
+                backup_runs[run_id] = {"id": run_id, "base": base, "kind": kind,
+                    "status": "Ожидает запуска", "result": "", "started_at": time.time(),
+                    "process": None, "cancel": threading.Event()}
+                started.append((base, run_id))
+            backup_running = any(x.get("status") not in ("Завершено", "Остановлено", "Ошибка") for x in backup_runs.values())
+        for base, run_id in started:
+            threading.Thread(target=run_backup_base, args=(base, monthly_run, maximum, run_id),
+                daemon=True, name="backup-" + base).start()
 
 def api_get(path, q):
     if path == "/api/settings":
@@ -1185,6 +1591,38 @@ def api_get(path, q):
             raise ValueError("не удалось прочитать каталог: " + str(e))
         parent = os.path.dirname(current) if current != os.path.dirname(current) else None
         return {"path": current, "parent": parent, "dirs": dirs}
+    if path == "/api/build_info":
+        env = read_env(cfg["server_dir"])
+        result = {"configured_version": env.get("ONEC_VERSION", ""),
+                  "server_memory_limit": env.get("SERVER_MEMORY_LIMIT", "0"),
+                  "postgres_memory_limit": env.get("POSTGRES_MEMORY_LIMIT", "0"),
+                  "images": [], "error": None}
+        if not cfg["docker"]:
+            result["error"] = "Docker недоступен"
+            return result
+        for container_name, label in (("onec-server", "Сервер 1С"), ("onec-postgres", "PostgreSQL")):
+            item = {"name": label, "container": container_name, "status": "не создан",
+                    "image": "", "image_id": "", "created": "", "size": ""}
+            try:
+                cr = dk("inspect", container_name)
+                if cr.returncode == 0:
+                    ci = json.loads(cr.stdout)[0]
+                    item["status"] = (ci.get("State") or {}).get("Status", "неизвестно")
+                    item["image"] = (ci.get("Config") or {}).get("Image", "")
+                    item["image_id"] = ci.get("Image", "")
+                    ir = dk("image", "inspect", item["image"])
+                    if ir.returncode == 0:
+                        ii = json.loads(ir.stdout)[0]
+                        item["created"] = ii.get("Created", "")
+                        size = ii.get("Size")
+                        item["size"] = ("%.1f ГБ" % (size / 1073741824.0)) if isinstance(size, (int, float)) else ""
+                        item["image_id"] = ii.get("Id", item["image_id"])
+                elif "No such" not in (cr.stderr or ""):
+                    item["error"] = (cr.stderr or cr.stdout).strip()
+            except Exception as e:
+                item["error"] = str(e)
+            result["images"].append(item)
+        return result
     if path == "/api/status":
         return {"docker": bool(cfg["docker"]), "docker_cmd": " ".join(cfg["docker"] or []),
                 "server_dir": cfg["server_dir"], "server_ok": os.path.isdir(cfg["server_dir"])}
@@ -1470,7 +1908,7 @@ class H(BaseHTTPRequestHandler):
                     except OSError: pass
                     raise
                 return self._send(200, {"filename": safe_name, "size": downloaded,
-                                        "kind": "cf", "path": dest, "source": "yandex"})
+                                        "kind": "cf", "path": dest, "ib": ib, "source": "yandex"})
             if u.path == "/api/upload":
                 if n <= 0:
                     return self._send(400, {"error": "загружаемый файл пуст"})
@@ -1597,15 +2035,19 @@ class H(BaseHTTPRequestHandler):
             if n > 100000:
                 return self._send(413, {"error": "слишком большой запрос"})
             body = json.loads(self.rfile.read(n) or b"{}")
+            if u.path == "/api/files_manage":
+                return self._send(200, manage_backup_files(body))
             if u.path == "/api/settings":
                 return self._send(200, save_settings(body))
             if u.path == "/api/backup_schedule":
                 return self._send(200, save_backup_schedule_request(body))
             if u.path == "/api/update_schedule":
                 return self._send(200, save_update_schedule_request(body))
+            if u.path == "/api/stop_automation":
+                return self._send(200, stop_automation_request(body))
             if u.path != "/api/action":
                 return self._send(404, {"error": "не найдено"})
-            if not cfg["docker"] and body.get("action") in ("container_op", "compose_op", "infobase_create", "infobase_drop", "session_kill", "import_file", "start_server_with_dt", "restore_pg_dump", "postgres_create_admin", "postgres_update_role", "postgres_drop_db", "backup_pg", "set_memory", "recreate_server", "license_server_activate", "license_distribution_allow", "apache_op", "web_publish", "web_delete"):
+            if not cfg["docker"] and body.get("action") in ("container_op", "compose_op", "infobase_create", "infobase_drop", "session_kill", "session_kill_many", "import_file", "start_server_with_dt", "restore_pg_dump", "postgres_create_admin", "postgres_update_role", "postgres_drop_db", "backup_pg", "set_memory", "recreate_server", "license_server_activate", "license_distribution_allow", "apache_op", "web_publish", "web_delete"):
                 return self._send(400, {"error": "Docker недоступен для этого пользователя"})
             return self._send(200, {"job": do_action(body)})
         except ValueError as e:

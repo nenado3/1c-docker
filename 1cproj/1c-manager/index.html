@@ -163,6 +163,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 @media(max-width:620px){#dlgBuild .build-body{padding:17px}#dlgBuild .build-pick,#dlgBuild .build-memory-grid{grid-template-columns:1fr}#dlgBuild .build-actions{flex-direction:column-reverse}#dlgBuild .build-actions button{width:100%}}
 @media(max-width:650px){.settings-hero{padding:20px}.settings-hero h2{font-size:21px}.settings-card-body{grid-template-columns:1fr;padding:16px}.settings-card-head{padding:14px 16px}.settings-actions{top:8px;bottom:auto;align-items:stretch;flex-direction:column}.settings-actions .row{margin:0}.settings-actions .b{flex:1}}
 
+.backup-file-actions{display:flex;gap:5px;flex-wrap:wrap}.backup-file-actions .b{margin:0;padding:5px 8px;font-size:12px}.backup-folder-clean{margin-left:auto;flex:none;padding:5px 8px!important;font-size:11px!important}.backup-groups{display:grid;gap:12px;margin:10px 0 16px}.backup-group{overflow:hidden;border:1px solid var(--line);border-radius:11px;background:var(--bg)}.backup-group>summary{display:flex;align-items:center;gap:10px;padding:13px 15px;background:var(--card);cursor:pointer;list-style:none;font-weight:650}.backup-group>summary::-webkit-details-marker{display:none}.backup-group>summary:after{content:"⌄";margin-left:auto;color:var(--mut);font-size:19px;transition:transform .18s}.backup-group[open]>summary{border-bottom:1px solid var(--line)}.backup-group[open]>summary:after{transform:rotate(180deg)}.backup-group-count{margin-left:auto;color:var(--mut);font-size:12px;font-weight:500}.backup-group table{margin:0}.backup-group th,.backup-group td{padding:8px 11px}.backup-group .backup-empty{padding:14px;color:var(--mut)}.backup-group-content{padding:8px 10px 10px}.backup-subgroup{margin:7px 0;border-radius:8px;background:var(--bg)}.backup-subgroup>summary{padding:10px 12px;background:var(--bg);font-weight:550}.backup-subgroup[open]>summary{border-bottom:1px solid var(--line)}.backup-subgroup .backup-group-content{padding:8px 8px 8px 18px}
+
 /* Оформление окна импорта */
 #dlgImport{width:min(680px,calc(100vw - 28px));max-width:680px;max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid var(--line);border-radius:18px;box-shadow:0 24px 80px rgba(0,0,0,.28)}
 #dlgImport h3{margin:0;padding:22px 26px 18px;font-size:20px;font-weight:700;letter-spacing:-.02em;border-bottom:1px solid var(--line);background:linear-gradient(135deg,color-mix(in srgb,var(--acc) 12%,var(--bg)),var(--bg))}
@@ -459,7 +461,7 @@ input[type="checkbox"],input[type="radio"]{
 
   <section id="t-containers" class="on">
     <div class="row">
-      <button class="b" data-act="server-up">Запустить сервер (postgres + 1С)</button>
+      <button class="b" data-act="server-up">Создать контейнеры (PostgreSQL + 1С)</button>
       <button class="b sec" data-act="server-stop">Остановить сервер</button>
     </div>
     <h2>Память сервера 1С</h2>
@@ -521,20 +523,21 @@ input[type="checkbox"],input[type="radio"]{
   <section id="t-automation">
     <h2>Автоматизация</h2>
     <p class="mut">Настройка регулярного обновления и резервного копирования информационных баз 1С.</p>
-    <div class="weekly-update-launch" style="margin-top:16px">
-      <button class="b sec" id="openWeeklyUpdate" type="button">↻ Автоматическое обновление базы 1С</button>
-    </div>
     <dialog id="dlgWeeklyUpdate" aria-labelledby="weeklyUpdateTitle">
       <div class="weekly-update-dialog-head">
         <div><h3 id="weeklyUpdateTitle">Автоматическое обновление базы 1С</h3><p>Настройка еженедельного обновления информационной базы</p></div>
         <button class="b sec" id="closeWeeklyUpdate" type="button" aria-label="Закрыть">✕</button>
       </div>
       <div class="backup-content">
-        <p class="backup-intro">Каждую неделю панель скачает актуальный файл .cf по публичной ссылке Яндекс Диска и обновит выбранную информационную базу. Перед запуском проверяются активные сеансы: если кто-то подключён, обновление отменяется без отключения пользователей. Время указывается по часам сервера.</p>
+        <p class="backup-intro">Каждую неделю панель скачает файл .cf по публичной ссылке Яндекс Диска и последовательно обновит все выбранные информационные базы. Если включена опция отключения пользователей, активные сеансы будут завершены перед обновлением каждой базы; иначе при наличии подключённых пользователей обновление соответствующей базы будет пропущено. Время указывается по часам сервера.</p>
         <label class="backup-enable"><input id="weeklyUpdateEnabled" type="checkbox"> Включить автоматическое обновление</label>
+        <label class="backup-enable" style="margin-top:8px"><input id="weeklyUpdateTerminateUsers" type="checkbox"> Выкидывать пользователей при обновлении</label>
+        <p class="backup-monthly-hint">При включении новые подключения временно блокируются, активные сеансы завершаются. После подготовки обновления подключения снова разрешаются.</p>
         <div class="backup-settings-grid">
-          <label for="weeklyUpdateBase">Информационная база</label>
-          <select id="weeklyUpdateBase" style="min-width:220px;max-width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:9px 11px"><option value="">Загрузка баз…</option></select>
+          <label>Информационные базы для обновления</label>
+          <div id="weeklyUpdateBases" class="backup-schedule-bases" style="grid-column:1/-1;border:1px solid var(--line);border-radius:9px;padding:10px 12px;max-height:180px;overflow:auto"><span class="mut">Загрузка баз…</span></div>
+          <div id="weeklyUpdateBaseSummary" class="mut" style="grid-column:1/-1">Выберите базы 1С</div>
+          <div id="weeklyUpdateBaseCredentials" style="grid-column:1/-1;display:grid;gap:12px"><span class="mut">Выберите базы, чтобы указать учётные данные</span></div>
           <label for="weeklyUpdateUrl">Публичная ссылка Яндекс Диска (.cf)</label>
           <input id="weeklyUpdateUrl" type="url" placeholder="https://disk.yandex.ru/d/…" style="flex:1 1 320px;min-width:220px">
           <label for="weeklyUpdateDay">День недели</label>
@@ -543,17 +546,23 @@ input[type="checkbox"],input[type="radio"]{
           </select>
           <label for="weeklyUpdateTime">Время запуска</label><input id="weeklyUpdateTime" type="time" value="03:00">
         </div>
-        <div id="weeklyUpdateCredentials" class="backup-settings-grid">
-          <label for="weeklyUpdateUser">Пользователь 1С</label><input id="weeklyUpdateUser" type="text" autocomplete="off" placeholder="Администратор 1С">
-          <label for="weeklyUpdatePassword">Пароль 1С</label><input id="weeklyUpdatePassword" type="password" autocomplete="new-password" placeholder="Пароль администратора">
-        </div>
-        <p class="backup-monthly-hint">Ссылка должна быть публичной и вести непосредственно на файл .cf. Пароль хранится в локальном файле расписания с ограниченными правами доступа.</p>
+        <p class="backup-monthly-hint">Для каждой выбранной базы укажите отдельные логин и пароль администратора 1С, а также пароль роли PostgreSQL. Пароли хранятся в локальном файле расписания с ограниченными правами доступа. Если пароль уже сохранён, оставьте поле пустым, чтобы не менять его.</p>
         <div class="backup-actions"><button class="b" id="saveWeeklyUpdate" type="button">Сохранить расписание</button></div>
         <div id="weeklyUpdateStatus" aria-live="polite" class="backupScheduleStatus">Загрузка расписания…</div>
       </div>
     </dialog>
+    <div class="weekly-update-launch" style="margin-top:16px">
+      <button class="b sec" id="openWeeklyUpdate" type="button">↻ Автоматическое обновление базы 1С</button>
+    </div>
     <div class="backup-schedule-launch">
       <button class="b sec" id="openBackupSchedule" type="button"><span aria-hidden="true">◷</span> Автоматическое резервное копирование</button>
+    </div>
+    <div class="settings-card" style="margin-top:16px;padding:16px">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">
+        <h3 style="margin:0">Активные автоматизации</h3>
+        <span id="automationCount" class="badge">Загрузка…</span>
+      </div>
+      <div id="automationList" aria-live="polite" style="margin-top:24px"><div class="mut">Загружаю расписания…</div></div>
     </div>
     <dialog id="dlgBackupSchedule" aria-labelledby="backupScheduleTitle">
       <div class="backup-dialog-head">
@@ -599,16 +608,25 @@ input[type="checkbox"],input[type="radio"]{
   <section id="t-files">
 
     <h2>Выгрузки сервера (backup) <span class="mut mono" id="dirBackups"></span></h2>
-    <table><thead><tr><th>Файл / папка</th><th>Размер</th><th>Дата</th><th></th></tr></thead><tbody id="fBackups"></tbody></table>
-    <p class="mut">Папки резервных копий показываются целиком, со всеми вложенными каталогами; файлы выгрузок (.dt/.cf) можно скачать по ссылке.</p>
+    <div id="filesStatus" class="mut" role="status" aria-live="polite"></div>
+    <div id="fBackups" class="backup-groups"></div>
+    <p class="mut">Папки резервных копий показываются целиком со всеми вложенными каталогами. Файлы можно скачать или удалить, содержимое папок — очистить. Удаление выполняется без возможности восстановления.</p>
   </section>
 
   <section id="t-build">
+    <details class="settings-card" style="margin-bottom:20px">
+      <summary style="cursor:pointer;padding:14px 16px;font-weight:650;list-style:none">Текущая сборка <span class="mut" style="font-size:12px;font-weight:400;margin-left:8px">нажмите, чтобы развернуть</span></summary>
+      <div style="padding:0 16px 16px">
+        <div class="settings-status" id="buildCurrentStatus" aria-live="polite">Загрузка информации о сборке…</div>
+        <div id="buildCurrentInfo" class="settings-layout"></div>
+        <div class="row" style="margin:10px 0 4px"><button class="b sec" id="buildInfoRefresh">↻ Обновить информацию</button></div>
+      </div>
+    </details>
     <p class="mut">Сборка образов из .deb / .run. Ход выполнения виден в консоли внизу.</p>
     <div class="row">
       <button class="b" data-act="build-server">Собрать образы сервера (postgres + 1С)</button>
     </div>
-    <p class="mut">При нажатии «Собрать образы сервера» откроется окно: выбор папок с установщиками и память сервера.</p>
+    <p class="mut">При нажатии «Собрать образы сервера» откроется окно выбора версии 1С, папок с установщиками и лимитов памяти.</p>
     <h2>Обновление Docker-образов</h2>
     <p class="mut">Загружает обновления базовых образов, пересобирает локальные образы из текущих Dockerfile и пересоздаёт контейнеры. Данные PostgreSQL и 1С в именованных Docker volumes сохраняются.</p>
     <div class="row">
@@ -831,6 +849,7 @@ input[type="checkbox"],input[type="radio"]{
       <div class="update-credentials">
         <div><label for="updateUser">Пользователь 1С</label><input id="updateUser" placeholder="Пользователь 1С"></div>
         <div><label for="updatePwd">Пароль 1С</label><input id="updatePwd" type="password" placeholder="Пароль 1С" autocomplete="new-password"></div>
+        <div><label for="updateDbPwd">Пароль PostgreSQL для пользователя, указанного в RAC</label><input id="updateDbPwd" type="password" placeholder="Пароль PostgreSQL" autocomplete="new-password"><p class="import-hint">Нужен пароль роли PostgreSQL, указанный при создании</p></div>
       </div>
     </div>
     <div id="updateStatus" class="mut" aria-live="polite"></div>
@@ -847,9 +866,9 @@ input[type="checkbox"],input[type="radio"]{
 <dialog id="dlgDt">
   <h3 style="margin-top:0">Создание базы из архива .dt</h3>
   <label>Имя новой информационной базы 1С</label><input id="dtName" value="mybase" placeholder="например mybase">
-  <label>Имя отдельной базы PostgreSQL</label><input id="dtDbName" value="" placeholder="например mybase">
-  <label>Пользователь PostgreSQL <span class="mut">(пусто — из .env; свой пользователь должен существовать и иметь CREATEDB)</span></label><input id="dtDbUser" placeholder="postgres">
-  <label>Пароль PostgreSQL <span class="mut">(пусто — из .env)</span></label><input id="dtDbPwd" type="password" autocomplete="new-password">
+  <label>Имя базы PostgreSQL <span class="mut">(автоматически совпадает с именем базы 1С)</span></label><input id="dtDbName" value="mybase" readonly aria-readonly="true">
+  <label>Пользователь PostgreSQL <span class="mut">(если отличается от .env, панель создаст роль с правом CREATEDB)</span></label><input id="dtDbUser" placeholder="postgres">
+  <label>Пароль PostgreSQL <span class="mut">(для отдельного пользователя обязателен; иначе — из .env)</span></label><input id="dtDbPwd" type="password" autocomplete="new-password">
   <p class="mut">Подключение внутри Docker: postgres:5432. Для каждой новой базы создаётся отдельная БД PostgreSQL. Сервер и порт заданы конфигурацией Docker и здесь не меняются.</p>
   <label>Файл резервной копии .dt</label><input id="dtFile" type="file" accept=".dt,application/octet-stream">
   <p class="mut" id="dtDialogHint">Будет создана новая база PostgreSQL и зарегистрирована в кластере 1С. Существующие базы не перезаписываются.</p>
@@ -866,6 +885,9 @@ input[type="checkbox"],input[type="radio"]{
 <dialog id="dlgDump">
   <h3 style="margin-top:0">Выгрузка базы в .dt</h3>
   <label>База</label><input id="dName" readonly>
+  <h4 style="margin:14px 0 6px">Активные пользователи</h4>
+  <div id="dSessions" class="mut" style="padding:10px;border:1px solid var(--line);border-radius:8px;max-height:180px;overflow:auto">Загрузка списка сеансов…</div>
+  <div class="row"><button class="b red" id="dKickUsers" disabled>Выкинуть всех пользователей</button><button class="b sec" id="dRefreshSessions">Обновить список</button></div>
   <label>Пользователь 1С (если в базе есть пользователи)</label><input id="dUser">
   <label>Пароль</label><input id="dPwd" type="password">
   <div class="row"><button class="b" id="dOk">Выгрузить</button><button class="b sec" id="dCancel">Отмена</button></div>
@@ -879,6 +901,27 @@ input[type="checkbox"],input[type="radio"]{
   <div class="row"><button class="b red" id="dropOk">Продолжить</button><button class="b sec" id="dropCancel">Отмена</button></div>
 </dialog>
 
+<dialog id="dlgUpdateImagesVersion">
+  <h3 style="margin-top:0">Обновление Docker-образов</h3>
+  <p class="mut">Укажите версию платформы 1С для нового образа. Будут обновлены и пересозданы контейнеры PostgreSQL и 1С. Данные в Docker volumes сохранятся.</p>
+  <label for="updateImagesOnecVersion">Версия платформы 1С</label>
+  <input id="updateImagesOnecVersion" placeholder="например 8.5.1.1522" inputmode="decimal">
+  <div class="build-pick-card" style="margin:14px 0">
+    <input id="updateImagesSrvDir" type="file" webkitdirectory directory multiple style="display:none">
+    <button class="b sec" type="button" id="updateImagesChooseDir">📦 Выбрать папку с установщиками 1С…</button>
+    <span id="updateImagesSrvDirInfo" class="mut">Папка не выбрана — будут использованы файлы из server/dist</span>
+  </div>
+  <p class="mut">Из выбранной папки загрузятся файлы .run/.deb в server/dist. Если папку не выбирать, используются уже загруженные установщики.</p>
+  <div class="row"><button class="b sec" id="updateImagesCancel">Отмена</button><button class="b" id="updateImagesOk">Обновить образы</button></div>
+</dialog>
+<dialog id="dlgRecreateServer">
+  <h3 style="margin-top:0">Пересоздание сервера 1С</h3>
+  <p class="mut">Выберите версию платформы. Будет пересобран только образ onec-server и пересоздан только этот контейнер. PostgreSQL и его данные останутся без изменений.</p>
+  <label for="recreateOnecVersion">Версия платформы 1С</label>
+  <input id="recreateOnecVersion" placeholder="например 8.5.1.1522" inputmode="decimal">
+  <p class="mut">Установщики выбранной версии должны находиться в server/dist.</p>
+  <div class="row"><button class="b sec" id="recreateCancel">Отмена</button><button class="b" id="recreateOk">Пересобрать и пересоздать</button></div>
+</dialog>
 <dialog id="dlgBuild">
   <h3>Сборка образов и распределение памяти</h3>
   <div class="build-body">
@@ -895,6 +938,7 @@ input[type="checkbox"],input[type="radio"]{
         <span id="pgDirInfo" class="mut">Папка не выбрана</span>
       </div>
     </div>
+    <div class="build-memory-card" style="margin-bottom:18px"><div class="build-memory-icon">↗</div><label for="buildOnecVersion">Версия платформы 1С</label><input id="buildOnecVersion" placeholder="например 8.5.1.1522" inputmode="decimal"><small>Версия должна соответствовать установщикам в папке server/dist</small></div>
     <h4 class="build-memory-title">Распределение оперативной памяти</h4>
     <div class="build-memory-grid">
       <div class="build-memory-card"><div class="build-memory-icon">▦</div><label for="buildMem">Сервер 1С</label><input id="buildMem" placeholder="например 8g"><small>SERVER_MEMORY_LIMIT · 0 — без лимита</small></div>
@@ -1011,6 +1055,36 @@ async function loadLogs() {
   $('logsTitle').textContent = 'Логи: ' + logsFor;
   const r = await api('/api/logs?name=' + encodeURIComponent(logsFor) + '&tail=' + $('logsTail').value);
   const el = $('logs'); el.textContent = r.error ? 'ОШИБКА: ' + r.error : (r.text || '(пусто)'); el.scrollTop = el.scrollHeight;
+}
+
+async function refreshDumpSessions() {
+  const box = $('dSessions'), kick = $('dKickUsers'), dump = $('dOk');
+  const baseName = $('dName').value;
+  box.textContent = 'Загрузка списка сеансов…';
+  kick.disabled = true;
+  dump.disabled = true;
+  const r = await api('/api/sessions');
+  if (r.error) {
+    box.textContent = 'Не удалось получить пользователей: ' + r.error + '. Выгрузка заблокирована до успешной проверки.';
+    window.dumpBaseSessions = [];
+    window.dumpSessionsVerified = false;
+    return;
+  }
+  const names = window.infobaseNames || {};
+  const sessions = (r.items || []).filter(x => (names[x.infobase || ''] || x.infobase || '') === baseName);
+  window.dumpBaseSessions = sessions;
+  window.dumpSessionsVerified = true;
+  if (!sessions.length) {
+    box.textContent = 'Активных пользователей нет. Выгрузка разрешена.';
+    dump.disabled = false;
+    return;
+  }
+  box.innerHTML = '<div style="display:grid;gap:7px">' + sessions.map(x =>
+    '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:6px">' +
+    '<span><b>' + esc(x['user-name'] || 'Пользователь') + '</b><span class="mut"> · ' + esc(x['app-id'] || 'Клиент') + '</span></span>' +
+    '<span class="mut mono">' + esc(x['client-ip'] || x['client_ip'] || x.host || '—') + '</span></div>'
+  ).join('') + '</div><p style="color:var(--bad);margin:8px 0 0">Выгрузка заблокирована: сначала завершите все сеансы.</p>';
+  kick.disabled = false;
 }
 
 async function loadBases() {
@@ -1144,27 +1218,93 @@ async function loadPg() {
 }
 
 function fileRows(list, kind) {
-  // дерево папки backup: вложенные показываем отступом, файлы — со скачиванием
   const tree = list.tree || [];
-  if (!tree.length) return '<tr><td colspan="4" class="mut">Пусто</td></tr>';
-  return tree.map(e => {
-    const depth = e.path.split('/').length - 1;
-    const pad = 'padding-left:' + (10 + depth * 22) + 'px';
-    if (e.type === 'dir')
-      return '<tr><td class="mono" style="' + pad + '">📁 ' + esc(e.name) + '/</td><td class="mut">—</td><td class="mut">—</td><td></td></tr>';
-    return '<tr><td class="mono" style="' + pad + '">' + esc(e.name) + '</td><td>' + fmtSize(e.size) + '</td><td>' + fmtDate(e.mtime) + '</td><td>' +
-      '<a class="b" style="text-decoration:none;display:inline-block" href="/download?token=' + encodeURIComponent(TOKEN) + '&dir=' + kind + '&name=' + encodeURIComponent(e.path) + '">Скачать</a></td></tr>';
-  }).join('');
+  if (!tree.length) return '<div class="mut">Папка выгрузок пуста.</div>';
+  const childrenOf = parent => {
+    const prefix = parent ? parent + '/' : '';
+    return tree.filter(entry => {
+      if (!entry.path.startsWith(prefix)) return false;
+      const rest = entry.path.slice(prefix.length);
+      return rest.length > 0 && !rest.includes('/');
+    });
+  };
+  const countFiles = path => tree.filter(entry =>
+    entry.type === 'file' && entry.path.startsWith(path + '/')
+  ).length;
+  const fileRow = file => '<tr><td class="mono">' + esc(file.name) + '</td><td>' + fmtSize(file.size) +
+    '</td><td>' + fmtDate(file.mtime) + '</td><td><div class="backup-file-actions">' +
+    '<a class="b" style="text-decoration:none;display:inline-block" href="/download?token=' +
+    encodeURIComponent(TOKEN) + '&dir=' + kind + '&name=' + encodeURIComponent(file.path) + '">Скачать</a>' +
+    '<button class="b red" type="button" data-file-delete="' + esc(file.path) + '">Удалить</button></div></td></tr>';
+  const renderContents = parent => {
+    const children = childrenOf(parent);
+    const dirs = children.filter(entry => entry.type === 'dir');
+    const files = children.filter(entry => entry.type === 'file');
+    return dirs.map(dir => renderDir(dir)).join('') +
+      (files.length ? '<table><thead><tr><th>Файл</th><th>Размер</th><th>Дата</th><th>Действия</th></tr></thead><tbody>' +
+        files.map(fileRow).join('') + '</tbody></table>' : '');
+  };
+  const renderDir = dir => {
+    const count = countFiles(dir.path);
+    return '<details class="backup-group backup-subgroup"><summary>📁 ' + esc(dir.name) +
+      '<button class="b sec backup-folder-clean" type="button" data-folder-clean="' + esc(dir.path) + '">Очистить папку</button>' +
+      '<span class="backup-group-count">' + count + ' ' +
+      (count === 1 ? 'файл' : count < 5 ? 'файла' : 'файлов') +
+      '</span></summary><div class="backup-group-content">' + renderContents(dir.path) +
+      '</div></details>';
+  };
+  const roots = childrenOf('');
+  const rootDirs = roots.filter(entry => entry.type === 'dir');
+  const rootFiles = roots.filter(entry => entry.type === 'file');
+  const groups = rootDirs.map(renderDir);
+  if (rootFiles.length) groups.push(
+    '<details class="backup-group"><summary>📄 Файлы в корне<span class="backup-group-count">' +
+    rootFiles.length + ' ' + (rootFiles.length === 1 ? 'файл' : rootFiles.length < 5 ? 'файла' : 'файлов') +
+    '</span></summary><div class="backup-group-content"><table><thead><tr><th>Файл</th><th>Размер</th><th>Дата</th><th>Действия</th></tr></thead><tbody>' +
+    rootFiles.map(fileRow).join('') + '</tbody></table></div></details>'
+  );
+  return groups.join('');
+}
+async function manageBackupFile(operation, path) {
+  const folder = operation === 'clean_folder';
+  const question = folder
+    ? 'Очистить папку «' + path + '»? Все видимые файлы и вложенные папки внутри будут удалены без возможности восстановления. Сама выбранная папка останется.'
+    : 'Удалить файл «' + path + '» без возможности восстановления?';
+  if (!confirm(question)) return;
+  const status = $('filesStatus');
+  status.textContent = folder ? 'Очищаю папку…' : 'Удаляю файл…';
+  const result = await api('/api/files_manage', {operation, path});
+  if (result.error) {
+    status.textContent = 'Ошибка: ' + result.error;
+    return;
+  }
+  status.textContent = folder
+    ? 'Папка очищена. Удалено файлов: ' + result.removed_files + ', вложенных папок: ' + result.removed_folders + '.'
+    : 'Файл удалён: ' + path;
+  await loadFiles();
 }
 async function loadFiles() {
   const r = await api('/api/files');
-  if (r.error) return;
+  if (r.error) { $('filesStatus').textContent = 'Ошибка загрузки списка: ' + r.error; return; }
   $('dirBackups').textContent = r.backups.dir;
   $('fBackups').innerHTML = fileRows(r.backups, 'backups');
   // Раздел списка файлов лицензий удалён вместе с клиентской вкладкой.
   // Не обращаемся к отсутствующим элементам DOM: загрузка файлов не должна
   // прерывать инициализацию остальных элементов веб-панели.
 }
+$('fBackups').addEventListener('click', event => {
+  const remove = event.target.closest('[data-file-delete]');
+  const clean = event.target.closest('[data-folder-clean]');
+  if (remove) {
+    event.preventDefault();
+    event.stopPropagation();
+    manageBackupFile('delete_file', remove.dataset.fileDelete);
+  } else if (clean) {
+    event.preventDefault();
+    event.stopPropagation();
+    manageBackupFile('clean_folder', clean.dataset.folderClean);
+  }
+});
 
 async function loadMemory() {
   const r = await api('/api/memory');
@@ -1176,11 +1316,36 @@ async function loadMemory() {
 }
 
 async function loadBuild() {
-  const r = await api('/api/memory');
+  const [r, settings] = await Promise.all([api('/api/memory'), api('/api/settings')]);
+  loadBuildInfo();
   if (!r.error) {
     $('buildMem').value = r.limit || '0';
     $('buildPgMem').value = r.postgres_limit || '0';
   }
+  if (!settings.error) $('buildOnecVersion').value = settings.server?.ONEC_VERSION?.value || '8.5.1.1522';
+}
+
+async function loadBuildInfo() {
+  const status = $('buildCurrentStatus'), target = $('buildCurrentInfo');
+  if (!status || !target) return;
+  status.textContent = 'Получение данных о локальных образах…';
+  const r = await api('/api/build_info');
+  if (r.error) { status.textContent = 'Не удалось получить информацию: ' + r.error; target.innerHTML = ''; return; }
+  const cards = (r.images || []).map(x => {
+    const created = x.created ? new Date(x.created).toLocaleString('ru-RU') : '—';
+    return '<div class="settings-card" style="padding:14px"><b>' + esc(x.name) + '</b>' +
+      '<div class="mut" style="margin-top:8px">Контейнер: ' + esc(x.status || '—') + '</div>' +
+      '<div class="mut">Образ: <span class="mono">' + esc(x.image || '—') + '</span></div>' +
+      '<div class="mut">Собран: ' + esc(created) + '</div>' +
+      '<div class="mut">Размер: ' + esc(x.size || '—') + '</div>' +
+      '<div class="mut mono" style="font-size:11px;overflow-wrap:anywhere">ID: ' + esc(x.image_id || '—') + '</div>' +
+      (x.error ? '<div class="mut">Ошибка: ' + esc(x.error) + '</div>' : '') + '</div>';
+  }).join('');
+  target.innerHTML = '<div class="settings-card" style="padding:14px"><b>Параметры проекта</b>' +
+    '<div class="mut" style="margin-top:8px">Версия 1С в .env: ' + esc(r.configured_version || 'не задана') + '</div>' +
+    '<div class="mut">Лимит памяти 1С: ' + esc(r.server_memory_limit || '0') + '</div>' +
+    '<div class="mut">Лимит памяти PostgreSQL: ' + esc(r.postgres_memory_limit || '0') + '</div></div>' + cards;
+  status.textContent = 'Информация о локальных образах. Дата — время создания образа, а не последнего запуска контейнера.';
 }
 
 function dirInfo(inputId, infoId, rx) {
@@ -1268,30 +1433,82 @@ async function loadSettings() {
   $('settingsStatus').textContent = '✓ Настройки загружены из файлов .env.';
 }
 
+let weeklyUpdateCredentialDraft = {};
+function collectWeeklyUpdateCredentials() {
+  const values = {};
+  document.querySelectorAll('[data-weekly-credential-base]').forEach(card => {
+    const name = card.dataset.weeklyCredentialBase;
+    values[name] = {
+      username: card.querySelector('[data-credential-user]').value.trim(),
+      password: card.querySelector('[data-credential-password]').value,
+      db_password: card.querySelector('[data-credential-db-password]').value
+    };
+  });
+  weeklyUpdateCredentialDraft = {...weeklyUpdateCredentialDraft, ...values};
+  return weeklyUpdateCredentialDraft;
+}
+function renderWeeklyUpdateCredentials(saved = {}) {
+  const container = $('weeklyUpdateBaseCredentials');
+  const current = collectWeeklyUpdateCredentials();
+  const selected = Array.from(document.querySelectorAll('[data-weekly-update-base]:checked')).map(x => x.dataset.weeklyUpdateBase);
+  if (!selected.length) {
+    container.innerHTML = '<span class="mut">Выберите базы, чтобы указать учётные данные</span>';
+    return;
+  }
+  container.innerHTML = selected.map(name => {
+    const previous = current[name] || {};
+    const status = saved[name] || {};
+    const username = previous.username !== undefined ? previous.username : (status.username || '');
+    const userPasswordPlaceholder = status.password_set ? 'Пароль сохранён — пусто = не менять' : 'Пароль администратора 1С';
+    const dbPasswordPlaceholder = status.db_password_set ? 'Пароль сохранён — пусто = не менять' : 'Пароль роли PostgreSQL';
+    return '<section data-weekly-credential-base="' + esc(name) + '" style="border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;grid-template-columns:minmax(150px,1fr) minmax(180px,2fr);gap:9px 12px;align-items:center">' +
+      '<strong style="grid-column:1/-1">' + esc(name) + '</strong>' +
+      '<label>Пользователь 1С</label><input data-credential-user type="text" autocomplete="off" placeholder="Администратор 1С" value="' + esc(username) + '">' +
+      '<label>Пароль 1С</label><input data-credential-password type="password" autocomplete="new-password" placeholder="' + userPasswordPlaceholder + '">' +
+      '<label>Пароль PostgreSQL</label><input data-credential-db-password type="password" autocomplete="new-password" placeholder="' + dbPasswordPlaceholder + '">' +
+      '</section>';
+  }).join('');
+}
 async function loadWeeklyUpdateSchedule() {
+  weeklyUpdateCredentialDraft = {};
   const [r,b] = await Promise.all([api('/api/update_schedule'),api('/api/backup_bases')]);
-  if (b.error) { $('weeklyUpdateBase').innerHTML='<option value="">Не удалось загрузить базы</option>'; }
-  else $('weeklyUpdateBase').innerHTML='<option value="">Выберите базу</option>'+(b.items||[]).map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join('');
+  if (b.error) {
+    $('weeklyUpdateBases').innerHTML='<span class="mut">Не удалось загрузить базы</span>';
+  } else {
+    const selected = new Set(Array.isArray(r.bases) ? r.bases : (r.base ? [r.base] : []));
+    const bases = b.items || [];
+    $('weeklyUpdateBases').innerHTML = bases.length ? bases.map(name =>
+      '<label style="display:flex;align-items:center;gap:8px;color:var(--fg);padding:5px 0"><input type="checkbox" data-weekly-update-base="' + esc(name) + '" ' + (selected.has(name) ? 'checked' : '') + ' style="min-width:auto">' + esc(name) + '</label>'
+    ).join('') : '<span class="mut">Информационные базы не найдены</span>';
+    const updateSummary = () => {
+      const chosen = Array.from(document.querySelectorAll('[data-weekly-update-base]:checked')).map(x => x.dataset.weeklyUpdateBase);
+      $('weeklyUpdateBaseSummary').textContent = chosen.length ? 'Выбрано баз: ' + chosen.length + ' — ' + chosen.join(', ') : 'Выберите хотя бы одну базу 1С';
+      renderWeeklyUpdateCredentials(r.credential_status || {});
+    };
+    $('weeklyUpdateBases').onchange = updateSummary;
+    updateSummary();
+  }
   if (r.error) { $('weeklyUpdateStatus').textContent='Ошибка: '+r.error; return; }
   $('weeklyUpdateEnabled').checked=!!r.enabled;
-  $('weeklyUpdateBase').value=r.base||'';
+  $('weeklyUpdateTerminateUsers').checked=!!r.terminate_users;
   $('weeklyUpdateUrl').value=r.yandex_url||'';
   $('weeklyUpdateDay').value=String(r.weekday ?? 6);
   $('weeklyUpdateTime').value=r.weekly_time||'03:00';
-  $('weeklyUpdateUser').value=r.username||'';
-  $('weeklyUpdatePassword').value='';
-  $('weeklyUpdatePassword').placeholder=r.password_set?'Пароль сохранён — пусто = не менять':'Пароль администратора 1С';
   const when=ts=>ts?new Date(ts*1000).toLocaleString():'—';
   $('weeklyUpdateStatus').textContent=(r.running?'Сейчас выполняется обновление. ':'')+(r.last_result||'')+' Последний запуск: '+when(r.last_run)+'. Следующий запуск: '+when(r.next_run)+'.';
 }
 async function saveWeeklyUpdateSchedule() {
   const button=$('saveWeeklyUpdate'); button.disabled=true;
-  const r=await api('/api/update_schedule',{enabled:$('weeklyUpdateEnabled').checked,base:$('weeklyUpdateBase').value,
+  const selectedBases=Array.from(document.querySelectorAll('[data-weekly-update-base]:checked')).map(x=>x.dataset.weeklyUpdateBase);
+  const r=await api('/api/update_schedule',{enabled:$('weeklyUpdateEnabled').checked,bases:selectedBases,
+    credentials:collectWeeklyUpdateCredentials(),
+    terminate_users:$('weeklyUpdateTerminateUsers').checked,
     yandex_url:$('weeklyUpdateUrl').value.trim(),weekday:Number($('weeklyUpdateDay').value),
-    weekly_time:$('weeklyUpdateTime').value,username:$('weeklyUpdateUser').value.trim(),password:$('weeklyUpdatePassword').value});
+    weekly_time:$('weeklyUpdateTime').value});
   button.disabled=false;
   if(r.error){$('weeklyUpdateStatus').textContent='Ошибка: '+r.error;return;}
   await loadWeeklyUpdateSchedule();
+  await loadAutomationList();
 }
 async function loadBackupSchedule() {
   const [r, b] = await Promise.all([api('/api/backup_schedule'), api('/api/backup_bases')]);
@@ -1328,6 +1545,57 @@ async function loadBackupSchedule() {
     '. Следующая ежедневная копия: ' + when(r.next_run) +
     '. Следующая месячная копия: ' + when(r.monthly_next_run) + '.';
 }
+async function loadAutomationList() {
+  const box = $('automationList'), count = $('automationCount');
+  try {
+    const [backup, update] = await Promise.all([api('/api/backup_schedule'), api('/api/update_schedule')]);
+    if (backup.error || update.error) throw new Error(backup.error || update.error);
+    const when = ts => ts ? new Date(Number(ts) * 1000).toLocaleString('ru-RU') : '—';
+    const rows = [], selected = Array.isArray(backup.selected_bases) ? backup.selected_bases : [];
+    const backupRuns = Array.isArray(backup.runs) ? backup.runs : [];
+    const disabledDaily = new Set(backup.disabled_daily_bases || []);
+    const disabledMonthly = new Set(backup.disabled_monthly_bases || []);
+    selected.forEach(base => {
+      const dailyRun = backupRuns.find(item => item.base === base && item.kind === 'daily');
+      const monthlyRun = backupRuns.find(item => item.base === base && item.kind === 'monthly');
+      if (backup.enabled && !disabledDaily.has(base)) rows.push({type:'Резервная копия .dt',base,stopType:'daily_backup_base',stopBase:base,schedule:'Ежедневно в '+(backup.daily_time||'02:00'),next:when(backup.next_run),last:when(backup.last_run),status:dailyRun ? dailyRun.status : 'Активна'});
+      if (backup.monthly_enabled && !disabledMonthly.has(base)) rows.push({type:'Месячная копия .dt',base,stopType:'monthly_backup_base',stopBase:base,schedule:'1-го числа каждого месяца, 02:00',next:when(backup.monthly_next_run),last:when(backup.last_run),status:monthlyRun ? monthlyRun.status : 'Активна'});
+    });
+    backupRuns.forEach(run => {
+      const alreadyShown = rows.some(row => row.base === run.base && row.stopType === (run.kind === 'monthly' ? 'monthly_backup_base' : 'daily_backup_base'));
+      if (!alreadyShown) rows.push({type:run.kind === 'monthly' ? 'Месячная копия .dt' : 'Резервная копия .dt',base:run.base,
+        stopType:run.kind === 'monthly' ? 'monthly_backup_base' : 'daily_backup_base',stopBase:run.base,
+        schedule:'Текущий запуск',next:'—',last:when(backup.last_run),status:run.status});
+    });
+    if (update.enabled && (Array.isArray(update.bases) ? update.bases.length : update.base)) {
+      const days=['в понедельник','во вторник','в среду','в четверг','в пятницу','в субботу','в воскресенье'];
+      const updateBases = Array.isArray(update.bases) && update.bases.length ? update.bases : [update.base];
+      const activeRuns = Array.isArray(update.runs) ? update.runs : [];
+      updateBases.forEach(base => {
+        const run = activeRuns.find(item => item.base === base);
+        rows.push({type:'Обновление .cf',base,stopType:'update_base',stopBase:base,
+          schedule:(days[Number(update.weekday)]||'еженедельно')+' в '+(update.weekly_time||'03:00'),
+          next:when(update.next_run),last:when(update.last_run),
+          status:run ? run.status : 'Активна'});
+      });
+    }
+    count.textContent=rows.length+' '+(rows.length===1?'задача':rows.length<5?'задачи':'задач');
+    if (!rows.length) { box.innerHTML='<div class="mut">Нет активных автоматизаций. Включите резервное копирование или обновление в настройках ниже.</div>'; return; }
+    box.innerHTML='<div style="overflow-x:auto"><table><thead><tr><th>Тип</th><th>База 1С</th><th>Расписание</th><th>Следующий запуск</th><th>Последний запуск</th><th>Состояние</th><th>Действия</th></tr></thead><tbody>'+
+      rows.map(row=>'<tr><td>'+esc(row.type)+'</td><td><strong>'+esc(row.base)+'</strong></td><td>'+esc(row.schedule)+'</td><td>'+esc(row.next)+'</td><td>'+esc(row.last)+'</td><td>'+(['Выполняется','Подготовка','Скачивание .cf','Выгрузка .dt','Обновление','Ожидает запуска'].includes(row.status)?'<span class="badge warn">':'<span class="badge ok">')+esc(row.status)+'</span></td><td><button type="button" class="b danger" data-stop-automation="'+esc(row.stopType)+'" data-stop-base="'+esc(row.stopBase||'')+'">Завершить</button></td></tr>').join('')+'</tbody></table></div>';
+    box.querySelectorAll('[data-stop-automation]').forEach(button => {
+      button.addEventListener('click', async () => {
+        if (!confirm(button.dataset.stopAutomation === 'update_base' ? 'Выключить автоматическое обновление базы '+button.dataset.stopBase+'? Эта база будет удалена из расписания, а её текущий процесс остановлен.' : ['daily_backup_base','monthly_backup_base'].includes(button.dataset.stopAutomation) ? 'Выключить '+(button.dataset.stopAutomation === 'monthly_backup_base' ? 'месячную' : 'ежедневную')+' выгрузку базы '+button.dataset.stopBase+'? Её текущий процесс будет остановлен, остальные базы продолжат работу.' : 'Выключить эту автоматизацию?')) return;
+        button.disabled = true;
+        button.textContent = 'Выключаю…';
+        const result = await api('/api/stop_automation', {type:button.dataset.stopAutomation,base:button.dataset.stopBase});
+        if (result.error) { alert('Не удалось выключить автоматизацию: ' + result.error); button.disabled = false; button.textContent = 'Завершить'; return; }
+        await Promise.all([loadAutomationList(), loadBackupSchedule(), loadWeeklyUpdateSchedule()]);
+      });
+    });
+  } catch(e) { count.textContent='Ошибка'; box.textContent='Не удалось загрузить список автоматизаций: '+e.message; }
+}
+
 async function saveBackupSchedule() {
   $('saveBackupSchedule').disabled = true;
   const maximum = Number($('backupMaxCount').value);
@@ -1351,6 +1619,7 @@ async function saveBackupSchedule() {
   $('saveBackupSchedule').disabled = false;
   if (r.error) { $('backupScheduleStatus').textContent = 'Ошибка: ' + r.error; return; }
   await loadBackupSchedule();
+  await loadAutomationList();
 }
 let backupPickerCurrent = '';
 async function loadBackupPicker(path) {
@@ -1397,8 +1666,9 @@ async function saveSettings() {
   if (r.backup_dir_changed) {
     if (confirm('Каталог резервных копий изменён на:\\n' + r.backup_dir +
         '\\n\\nЧтобы Docker подключил новую папку, необходимо пересоздать контейнер onec-server. PostgreSQL перезапускаться не будет.\\n\\nОбновить контейнер сервера сейчас?')) {
-      $('settingsStatus').textContent = 'Пересоздаю контейнер onec-server…';
-      await runAction({action:'recreate_server'});
+      const current = await api('/api/settings');
+      $('recreateOnecVersion').value = current.server?.ONEC_VERSION?.value || '8.5.1.1522';
+      $('dlgRecreateServer').showModal();
     } else {
       $('settingsStatus').textContent = 'Настройки сохранены. Новый каталог будет подключён после пересоздания контейнера onec-server.';
     }
@@ -1409,7 +1679,7 @@ function loadTab(t) {
   if (t === 'containers') { loadContainers().then(loadLogs); loadMemory(); }
   else if (t === 'bases') loadBases();
   else if (t === 'pg') loadPg();
-  else if (t === 'automation') { loadBackupSchedule(); loadWeeklyUpdateSchedule(); }
+  else if (t === 'automation') { loadBackupSchedule(); loadWeeklyUpdateSchedule(); loadAutomationList(); }
   else if (t === 'files') loadFiles();
   else if (t === 'build') loadBuild();
   else if (t === 'settings') loadSettings();
@@ -1456,7 +1726,7 @@ document.addEventListener('click', async e => {
   }
   if (t.dataset.pickdir) { $(t.dataset.pickdir).click(); return; }
   if (t.dataset.act === 'build-server') { $('dlgBuild').showModal(); loadBuild(); return; }
-  if (t.dataset.act === 'server-up') { dtLaunchMode = 'startup'; $('dtDbName').value = ''; $('dtDbUser').value = ''; $('dtDbPwd').value = ''; $('dtDialogHint').textContent = 'Сначала запустятся PostgreSQL и сервер 1С, затем будет создана отдельная новая база PostgreSQL и восстановлен выбранный .dt. Существующие базы не перезаписываются.'; $('dtOk').textContent = 'Запустить сервер и восстановить .dt'; $('dlgDt').showModal(); return; }
+  if (t.dataset.act === 'server-up') { return runAction({action: 'start_containers'}); }
   if (t.dataset.op) {
     if (t.dataset.op === 'logs') { logsFor = t.dataset.c; loadLogs(); return; }
     return runAction({action: 'container_op', name: t.dataset.c, op: t.dataset.op});
@@ -1473,7 +1743,7 @@ document.addEventListener('click', async e => {
     if (!confirm('Снять веб-публикацию базы «' + t.dataset.webdel + '»?')) return;
     return runAction({action:'web_delete', name:t.dataset.webdel});
   }
-  if (t.dataset.dump) { $('dName').value = t.dataset.dump; $('dUser').value = $('dPwd').value = ''; $('dlgDump').showModal(); return; }
+  if (t.dataset.dump) { $('dName').value = t.dataset.dump; $('dUser').value = $('dPwd').value = ''; $('dlgDump').showModal(); refreshDumpSessions(); return; }
   if (t.dataset.drop) {
     $('dropName').value = t.dataset.name;
     $('dropUser').value = '';
@@ -1492,6 +1762,12 @@ document.addEventListener('click', async e => {
   const m = {'server-up': {action: 'compose_op', project: 'server', op: 'up'}, 'server-stop': {action: 'compose_op', project: 'server', op: 'stop'},
     'build-server': {action: 'build', project: 'server'}, 'update-server': {action: 'update_image', project: 'server'},};
   if (t.dataset.act && m[t.dataset.act]) {
+    if (t.dataset.act === 'update-server') {
+      const current = await api('/api/settings');
+      $('updateImagesOnecVersion').value = current.server?.ONEC_VERSION?.value || '8.5.1.1522';
+      $('dlgUpdateImagesVersion').showModal();
+      return;
+    }
     if (t.dataset.act.startsWith('update-') &&
         !confirm('Обновить Docker-образ? Контейнер будет пересоздан. Текущие процессы будут остановлены; именованные Docker volumes с данными сохранятся.')) return;
     const body = Object.assign({}, m[t.dataset.act]);
@@ -1579,7 +1855,7 @@ $('pgRestoreOk').onclick = async () => {
   if (!db) { $('pgRestoreStatus').textContent = 'Выберите целевую базу PostgreSQL.'; return; }
   if (file.size <= 0 || file.size > 8 * 1024 * 1024 * 1024) { $('pgRestoreStatus').textContent = 'Размер файла должен быть от 1 байта до 8 ГБ.'; return; }
   const clean = $('pgRestoreClean').checked;
-  const warning = clean ? 'ВНИМАНИЕ: существующие объекты базы «' + db + '» будут удалены перед восстановлением. Продолжить?' : 'Восстановить дамп в базу «' + db + '» без очистки? Возможны конфликты с уже существующими объектами.';
+  const warning = clean ? 'ВНИМАНИЕ: перед восстановлением будут завершены подключения только к базе «' + db + '», а её существующие объекты будут очищены. Остальные базы продолжат работать. Продолжить?' : 'Восстановить дамп в базу «' + db + '» без очистки? Возможны конфликты с уже существующими объектами.';
   if (!confirm(warning)) return;
   $('pgRestoreOk').disabled = true;
   $('pgRestoreStatus').textContent = 'Загружаю ' + file.name + ' (' + fmtSize(file.size) + ')…';
@@ -1720,7 +1996,47 @@ $('clearCon').onclick = () => {
     $('console').style.borderTopColor = 'var(--line)';
   }
 };
+$('updateImagesChooseDir').onclick = () => $('updateImagesSrvDir').click();
+$('updateImagesSrvDir').onchange = () => dirInfo('updateImagesSrvDir', 'updateImagesSrvDirInfo', /\.(run|deb)$/i);
+$('updateImagesCancel').onclick = () => $('dlgUpdateImagesVersion').close();
+$('updateImagesOk').onclick = async () => {
+  const version = $('updateImagesOnecVersion').value.trim();
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/.test(version)) {
+    conLine('ОШИБКА: укажите версию 1С в формате 8.5.1.1522.');
+    return;
+  }
+  const selected = Array.from($('updateImagesSrvDir').files || []).filter(file => /\.(run|deb)$/i.test(file.name));
+  if ($('updateImagesSrvDir').files.length && !selected.length) {
+    conLine('ОШИБКА: в выбранной папке нет установщиков .run или .deb.');
+    return;
+  }
+  if (!confirm('Обновить базовые Docker-образы и пересоздать PostgreSQL + 1С? Именованные volumes с данными сохранятся.')) return;
+  $('updateImagesOk').disabled = true;
+  try {
+    for (const file of selected) {
+      conLine('Загрузка установщика 1С: ' + file.name + ' (' + fmtSize(file.size) + ')…');
+      await uploadDist(file, 'server');
+    }
+    $('dlgUpdateImagesVersion').close();
+    runAction({action:'update_image', project:'server', onec_version:version});
+  } catch (error) {
+    conLine('ОШИБКА загрузки установщика: ' + error.message);
+  } finally {
+    $('updateImagesOk').disabled = false;
+  }
+};
 $('saveSettings').onclick = saveSettings; $('reloadSettings').onclick = loadSettings;
+$('recreateCancel').onclick = () => $('dlgRecreateServer').close();
+$('recreateOk').onclick = () => {
+  const version = $('recreateOnecVersion').value.trim();
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/.test(version)) {
+    conLine('ОШИБКА: укажите версию 1С в формате 8.5.1.1522.');
+    return;
+  }
+  $('dlgRecreateServer').close();
+  $('settingsStatus').textContent = 'Пересобираю образ и пересоздаю onec-server…';
+  runAction({action:'recreate_server', onec_version:version});
+};
 $('saveBackupSchedule').onclick = saveBackupSchedule;
 $('openBackupSchedule').onclick = () => $('dlgBackupSchedule').showModal();
 $('closeBackupSchedule').onclick = () => $('dlgBackupSchedule').close();
@@ -1738,7 +2054,7 @@ loadWeeklyUpdateSchedule();
    const active = document.querySelector('#tabs button.on');
    if (!active) return;
    const tab = active.dataset.tab;
-   if (['containers', 'bases', 'pg', 'files'].includes(tab)) loadTab(tab);
+   if (['containers', 'bases', 'pg', 'files', 'automation'].includes(tab)) loadTab(tab);
  }, 15000);
 document.addEventListener('click', e => {
   if (e.target.closest('#chooseBackupDir')) openBackupPicker();
@@ -1748,8 +2064,24 @@ $('openUpdate').onclick = () => { $('dlgUpdate').showModal(); refreshUpdateAvail
 $('updateCancel').onclick = () => $('dlgUpdate').close();
 $('importCancel').onclick = () => $('dlgImport').close();
 $('dtCancel').onclick = () => $('dlgDt').close(); $('dCancel').onclick = () => $('dlgDump').close();
-$('dOk').onclick = () => { $('dlgDump').close();
-  runAction({action: 'backup_dt', ib: $('dName').value, user: $('dUser').value, pwd: $('dPwd').value}); };
+$('dRefreshSessions').onclick = refreshDumpSessions;
+$('dKickUsers').onclick = async () => {
+  const sessions = window.dumpBaseSessions || [];
+  if (!sessions.length) return;
+  if (!confirm('Завершить все ' + sessions.length + ' сеансов базы «' + $('dName').value + '»? Несохранённые данные пользователей могут быть потеряны.')) return;
+  $('dKickUsers').disabled = true;
+  await runAction({action:'session_kill_many', ids:sessions.map(x => x.session)});
+  $('dSessions').textContent = 'Команда завершения отправлена. Через несколько секунд нажмите «Обновить список».';
+};
+$('dtName').addEventListener('input', () => { $('dtDbName').value = $('dtName').value.trim(); });
+$('dOk').onclick = async () => {
+  // Перед стартом повторно проверяем список; сервер дополнительно проверит сеансы сам.
+  await refreshDumpSessions();
+  if (!$('dOk').disabled) {
+    $('dlgDump').close();
+    runAction({action: 'backup_dt', ib: $('dName').value, user: $('dUser').value, pwd: $('dPwd').value});
+  }
+};
 $('dropCancel').onclick = () => { $('dropPwd').value = ''; $('dlgDrop').close(); };
 $('dropOk').onclick = () => {
   const ibUser = $('dropUser').value.trim(), ibPwd = $('dropPwd').value;
@@ -1765,9 +2097,12 @@ $('dropOk').onclick = () => {
 $('srvDir').onchange = () => dirInfo('srvDir', 'srvDirInfo', /\.(run|deb)$/i);
 $('pgDir').onchange = () => dirInfo('pgDir', 'pgDirInfo', /\.deb$/i);
 $('buildCancel').onclick = () => $('dlgBuild').close();
+$('buildInfoRefresh').onclick = loadBuildInfo;
 $('buildOk').onclick = async () => {
   const mem = $('buildMem').value.trim();
   const pgMem = $('buildPgMem').value.trim();
+  const version = $('buildOnecVersion').value.trim();
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/.test(version)) { conLine('ОШИБКА: укажите версию 1С в формате 8.5.1.1522.'); return; }
   const validMem = /^(0|[0-9]{1,6}[bkmg]?)$/i;
   for (const [label, value] of [['Сервер 1С',mem],['PostgreSQL',pgMem]]) {
     if (!validMem.test(value)) { conLine('ОШИБКА: для «' + label + '» укажите 0 или число с единицей, например 8g или 512m.'); return; }
@@ -1775,7 +2110,7 @@ $('buildOk').onclick = async () => {
   $('dlgBuild').close();
   try { await uploadSelectedDist(); }
   catch (e) { conLine('ОШИБКА загрузки установщиков: ' + e.message); return; }
-  runAction({action: 'build', project: 'server', memory: mem, postgres_memory: pgMem});
+  runAction({action: 'build', project: 'server', memory: mem, postgres_memory: pgMem, onec_version: version});
 };
 function uploadFileWithProgress(file, prefix = 'upload', ib = '') {
   return new Promise((resolve, reject) => {
@@ -1933,9 +2268,15 @@ async function refreshUpdateAvailability() {
   $('updateUsers').textContent = active.length
     ? 'В базе активны сеансы: ' + active.length + '. Сначала завершите их.'
     : 'Активных сеансов нет. Можно загружать обновление.';
-  button.disabled = active.length > 0 || !baseId || !!bases.error || !!sessions.error || !($('updateFile').files[0] || updateYandexFile);
+  button.disabled = active.length > 0 || !baseId || !!bases.error || !!sessions.error || !($('updateFile').files[0] || (updateYandexFile && updateYandexFile.ib === ib));
 }
-$('updateBase').onchange = refreshUpdateAvailability;
+$('updateBase').onchange = async () => {
+  if (updateYandexFile && updateYandexFile.ib !== $('updateBase').value) {
+    updateYandexFile = null;
+    $('updateStatus').textContent = 'База изменена. Скачайте файл с Яндекс Диска заново для выбранной базы.';
+  }
+  await refreshUpdateAvailability();
+};
 setInterval(() => {
   if ($('dlgUpdate').open && $('updateBase').value) refreshUpdateAvailability();
 }, 3000);
@@ -1960,6 +2301,12 @@ $('updateKick').onclick = async () => {
 $('updateUpload').onclick = async () => {
   const ib = $('updateBase').value, file = $('updateFile').files[0], remoteFile = updateYandexFile;
   const filename = file ? file.name : (remoteFile && remoteFile.filename);
+  if (!file && remoteFile && remoteFile.ib !== ib) {
+    updateYandexFile = null;
+    $('updateStatus').textContent = 'Файл был скачан для другой базы. Скачайте его заново для выбранной базы.';
+    await refreshUpdateAvailability();
+    return;
+  }
   if (!ib) { $('updateStatus').textContent = 'Выберите базу.'; return; }
   if (!filename || !/\.cf$/i.test(filename)) { $('updateStatus').textContent = 'Выберите файл .cf или скачайте его с Яндекс Диска.'; return; }
   await refreshUpdateAvailability();
@@ -1970,11 +2317,14 @@ $('updateUpload').onclick = async () => {
   try {
     const result = file ? await uploadFileWithProgress(file, 'update', ib) : remoteFile;
     await runAction({action:'import_file', ib, filename:result.filename, new_base:false,
-                     user:$('updateUser').value, pwd:$('updatePwd').value});
+                     user:$('updateUser').value, pwd:$('updatePwd').value,
+                     db_pwd:$('updateDbPwd').value});
+    $('updateDbPwd').value = '';
     $('updateFile').value = '';
     updateYandexFile = null;
     $('updateYandexUrl').value = '';
     $('updateStatus').textContent = 'Обновление передано на выполнение.';
+    $('dlgUpdate').close();
   } catch (e) { $('updateStatus').textContent = 'Ошибка: ' + e.message; }
   finally { await refreshUpdateAvailability(); $('updateProgress').style.display = 'none'; }
 };
