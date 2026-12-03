@@ -474,7 +474,7 @@ def do_action(body):
             raise ValueError("Docker недоступен для этого пользователя")
         if not os.path.isfile(os.path.join(d, ".env")):
             raise ValueError("Сначала настройте файл .env сервера")
-        if not read_env_value(os.path.join(d, ".env"), "POSTGRES_PASSWORD"):
+        if not read_env(d).get("POSTGRES_PASSWORD"):
             raise ValueError("Задайте уникальный POSTGRES_PASSWORD в .env до создания контейнеров")
         return run_job("Создание контейнеров PostgreSQL и сервера 1С",
                        cfg["docker"] + ["compose", "up", "-d", "postgres", "onec-server"], cwd=d)
