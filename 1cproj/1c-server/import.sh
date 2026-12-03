@@ -69,9 +69,9 @@ fi
 # Для существующей ИБ фактическое подключение к PostgreSQL всегда берём из RAC.
 # Значения .env и веб-формы используются только при создании новой ИБ.
 if [[ -n "$IBID" && "$NEW_BASE_ONLY" != "new" ]]; then
-  IB_INFO="$(compose exec -T onec-server "$RAC" infobase info --cluster="$CLUSTER" --infobase="$IBID" 2>&1)" || {
-    printf '%s\\n' "$IB_INFO" | tee -a "$LOG"
-    die "не удалось получить параметры подключения ИБ '$IB' через RAC"
+  IB_INFO="$(compose exec -T onec-server "$RAC" infobase info --cluster="$CLUSTER" --infobase="$IBID" --infobase-user="$USER_1C" --infobase-pwd="$PASS_1C" 2>&1)" || {
+    printf '%s\n' "$IB_INFO" | tee -a "$LOG"
+    die "не удалось получить параметры подключения ИБ '$IB' через RAC. Укажите пользователя 1С с полными правами администратора ИБ и его пароль."
   }
   RAC_DBMS="$(printf '%s\\n' "$IB_INFO" | awk -F: '$1 ~ /^[[:space:]]*dbms[[:space:]]*$/ {sub(/^[[:space:]]*/, "", $2); sub(/[[:space:]]*$/, "", $2); print $2; exit}')"
   RAC_DB="$(printf '%s\\n' "$IB_INFO" | awk -F: '$1 ~ /^[[:space:]]*db-name[[:space:]]*$/ {sub(/^[[:space:]]*/, "", $2); sub(/[[:space:]]*$/, "", $2); print $2; exit}')"
