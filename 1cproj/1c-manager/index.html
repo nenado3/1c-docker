@@ -876,6 +876,9 @@ input[type="checkbox"],input[type="radio"]{
 <dialog id="dlgDump">
   <h3 style="margin-top:0">Выгрузка базы в .dt</h3>
   <label>База</label><input id="dName" readonly>
+  <h4 style="margin:14px 0 6px">Активные пользователи</h4>
+  <div id="dSessions" class="mut" style="padding:10px;border:1px solid var(--line);border-radius:8px;max-height:180px;overflow:auto">Загрузка списка сеансов…</div>
+  <div class="row"><button class="b red" id="dKickUsers" disabled>Выкинуть всех пользователей</button><button class="b sec" id="dRefreshSessions">Обновить список</button></div>
   <label>Пользователь 1С (если в базе есть пользователи)</label><input id="dUser">
   <label>Пароль</label><input id="dPwd" type="password">
   <div class="row"><button class="b" id="dOk">Выгрузить</button><button class="b sec" id="dCancel">Отмена</button></div>
@@ -1043,6 +1046,28 @@ async function loadLogs() {
   $('logsTitle').textContent = 'Логи: ' + logsFor;
   const r = await api('/api/logs?name=' + encodeURIComponent(logsFor) + '&tail=' + $('logsTail').value);
   const el = $('logs'); el.textContent = r.error ? 'ОШИБКА: ' + r.error : (r.text || '(пусто)'); el.scrollTop = el.scrollHeight;
+}
+
+async function refreshDumpSessions() {
+  const box = $('dSessions'), kick = $('dKickUsers');
+  const baseName = $('dName').value;
+  box.textContent = 'Загрузка списка сеансов…';
+  kick.disabled = true;
+  const r = await api('/api/sessions');
+  if (r.error) { box.textContent = 'Не удалось получить пользователей: ' + r.error; window.dumpBaseSessions = []; return; }
+  const names = window.infobaseNames || {};
+  const sessions = (r.items || []).filter(x => (names[x.infobase || ''] || x.infobase || '') === baseName);
+  window.dumpBaseSessions = sessions;
+  if (!sessions.length) {
+    box.textContent = 'Активных пользователей нет.';
+    return;
+  }
+  box.innerHTML = '<div style="display:grid;gap:7px">' + sessions.map(x =>
+    '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:6px">' +
+    '<span><b>' + esc(x['user-name'] || 'Пользователь') + '</b><span class="mut"> · ' + esc(x['app-id'] || 'Клиент') + '</span></span>' +
+    '<span class="mut mono">' + esc(x['client-ip'] || x['client_ip'] || x.host || '—') + '</span></div>'
+  ).join('') + '</div>';
+  kick.disabled = false;
 }
 
 async function loadBases() {
@@ -1565,7 +1590,7 @@ document.addEventListener('click', async e => {
     if (!confirm('Снять веб-публикацию базы «' + t.dataset.webdel + '»?')) return;
     return runAction({action:'web_delete', name:t.dataset.webdel});
   }
-  if (t.dataset.dump) { $('dName').value = t.dataset.dump; $('dUser').value = $('dPwd').value = ''; $('dlgDump').showModal(); return; }
+  if (t.dataset.dump) { $('dName').value = t.dataset.dump; $('dUser').value = $('dPwd').value = ''; $('dlgDump').showModal(); refreshDumpSessions(); return; }
   if (t.dataset.drop) {
     $('dropName').value = t.dataset.name;
     $('dropUser').value = '';
@@ -1886,6 +1911,15 @@ $('openUpdate').onclick = () => { $('dlgUpdate').showModal(); refreshUpdateAvail
 $('updateCancel').onclick = () => $('dlgUpdate').close();
 $('importCancel').onclick = () => $('dlgImport').close();
 $('dtCancel').onclick = () => $('dlgDt').close(); $('dCancel').onclick = () => $('dlgDump').close();
+$('dRefreshSessions').onclick = refreshDumpSessions;
+$('dKickUsers').onclick = async () => {
+  const sessions = window.dumpBaseSessions || [];
+  if (!sessions.length) return;
+  if (!confirm('Завершить все ' + sessions.length + ' сеансов базы «' + $('dName').value + '»? Несохранённые данные пользователей могут быть потеряны.')) return;
+  $('dKickUsers').disabled = true;
+  await runAction({action:'session_kill_many', ids:sessions.map(x => x.session)});
+  await refreshDumpSessions();
+};
 $('dtName').addEventListener('input', () => { $('dtDbName').value = $('dtName').value.trim(); });
 $('dOk').onclick = () => { $('dlgDump').close();
   runAction({action: 'backup_dt', ib: $('dName').value, user: $('dUser').value, pwd: $('dPwd').value}); };
