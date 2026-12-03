@@ -251,6 +251,54 @@ def list_files(kind):
     return {"dir": d, "files": out, "tree": walk_files(d)}
 
 
+def manage_backup_files(body):
+    """Удаляет файл или очищает выбранную папку только внутри BACKUP_DIR."""
+    operation = str(body.get("operation") or "")
+    relative = str(body.get("path") or "")
+    if operation not in ("delete_file", "clean_folder"):
+        raise ValueError("неизвестная операция с файлами")
+    if not relative or len(relative) > 1000 or relative.startswith(("/", "\\\\")) or "\x00" in relative:
+        raise ValueError("недопустимый путь")
+    parts = relative.split("/")
+    if any(not part or part in (".", "..") or part.startswith(".") or
+           any(ord(ch) < 32 or ch in "\\\\:" for ch in part) for part in parts):
+        raise ValueError("недопустимый путь")
+    root = os.path.realpath(data_dir("backups"))
+    target = os.path.join(root, *parts)
+    # Не допускаем символьные ссылки ни в одном компоненте пути.
+    current = root
+    for part in parts:
+        current = os.path.join(current, part)
+        if os.path.islink(current):
+            raise ValueError("операции с символическими ссылками запрещены")
+    resolved = os.path.realpath(target)
+    if not resolved.startswith(root + os.sep):
+        raise ValueError("нельзя выходить за пределы каталога резервных копий")
+    if operation == "delete_file":
+        if not os.path.isfile(target):
+            raise ValueError("файл не найден")
+        os.remove(target)
+        return {"ok": True, "operation": operation, "path": relative}
+    if not os.path.isdir(target):
+        raise ValueError("папка не найдена")
+    removed = {"files": 0, "folders": 0}
+    def clear_visible(directory):
+        for entry in os.scandir(directory):
+            # Скрытые временные файлы загрузки и ссылки не затрагиваем.
+            if entry.name.startswith(".") or entry.is_symlink():
+                continue
+            if entry.is_dir(follow_symlinks=False):
+                clear_visible(entry.path)
+                os.rmdir(entry.path)
+                removed["folders"] += 1
+            elif entry.is_file(follow_symlinks=False):
+                os.remove(entry.path)
+                removed["files"] += 1
+    clear_visible(target)
+    return {"ok": True, "operation": operation, "path": relative,
+            "removed_files": removed["files"], "removed_folders": removed["folders"]}
+
+
 # ---------------- фоновые задачи ----------------
 class Job:
     MAX_LINES = 3000
@@ -1973,6 +2021,8 @@ class H(BaseHTTPRequestHandler):
             if n > 100000:
                 return self._send(413, {"error": "слишком большой запрос"})
             body = json.loads(self.rfile.read(n) or b"{}")
+            if u.path == "/api/files_manage":
+                return self._send(200, manage_backup_files(body))
             if u.path == "/api/settings":
                 return self._send(200, save_settings(body))
             if u.path == "/api/backup_schedule":
