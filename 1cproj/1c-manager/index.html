@@ -523,6 +523,13 @@ input[type="checkbox"],input[type="radio"]{
   <section id="t-automation">
     <h2>Автоматизация</h2>
     <p class="mut">Настройка регулярного обновления и резервного копирования информационных баз 1С.</p>
+    <div class="settings-card" style="margin-top:16px;padding:16px">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">
+        <h3 style="margin:0">Активные автоматизации</h3>
+        <span id="automationCount" class="badge">Загрузка…</span>
+      </div>
+      <div id="automationList" aria-live="polite"><div class="mut">Загружаю расписания…</div></div>
+    </div>
     <div class="weekly-update-launch" style="margin-top:16px">
       <button class="b sec" id="openWeeklyUpdate" type="button">↻ Автоматическое обновление базы 1С</button>
     </div>
@@ -1351,6 +1358,7 @@ async function saveWeeklyUpdateSchedule() {
   button.disabled=false;
   if(r.error){$('weeklyUpdateStatus').textContent='Ошибка: '+r.error;return;}
   await loadWeeklyUpdateSchedule();
+  await loadAutomationList();
 }
 async function loadBackupSchedule() {
   const [r, b] = await Promise.all([api('/api/backup_schedule'), api('/api/backup_bases')]);
@@ -1387,6 +1395,28 @@ async function loadBackupSchedule() {
     '. Следующая ежедневная копия: ' + when(r.next_run) +
     '. Следующая месячная копия: ' + when(r.monthly_next_run) + '.';
 }
+async function loadAutomationList() {
+  const box = $('automationList'), count = $('automationCount');
+  try {
+    const [backup, update] = await Promise.all([api('/api/backup_schedule'), api('/api/update_schedule')]);
+    if (backup.error || update.error) throw new Error(backup.error || update.error);
+    const when = ts => ts ? new Date(Number(ts) * 1000).toLocaleString('ru-RU') : '—';
+    const rows = [], selected = Array.isArray(backup.selected_bases) ? backup.selected_bases : [];
+    selected.forEach(base => {
+      if (backup.enabled) rows.push({type:'Резервная копия .dt',base,schedule:'Ежедневно в '+(backup.daily_time||'02:00'),next:when(backup.next_run),last:when(backup.last_run),status:backup.running?'Выполняется':'Активна'});
+      if (backup.monthly_enabled) rows.push({type:'Месячная копия .dt',base,schedule:'1-го числа каждого месяца, 02:00',next:when(backup.monthly_next_run),last:when(backup.last_run),status:backup.running?'Выполняется':'Активна'});
+    });
+    if (update.enabled && update.base) {
+      const days=['в понедельник','во вторник','в среду','в четверг','в пятницу','в субботу','в воскресенье'];
+      rows.push({type:'Обновление .cf',base:update.base,schedule:(days[Number(update.weekday)]||'еженедельно')+' в '+(update.weekly_time||'03:00'),next:when(update.next_run),last:when(update.last_run),status:update.running?'Выполняется':'Активна'});
+    }
+    count.textContent=rows.length+' '+(rows.length===1?'задача':rows.length<5?'задачи':'задач');
+    if (!rows.length) { box.innerHTML='<div class="mut">Нет активных автоматизаций. Включите резервное копирование или обновление в настройках ниже.</div>'; return; }
+    box.innerHTML='<div style="overflow-x:auto"><table><thead><tr><th>Тип</th><th>База 1С</th><th>Расписание</th><th>Следующий запуск</th><th>Последний запуск</th><th>Состояние</th></tr></thead><tbody>'+
+      rows.map(row=>'<tr><td>'+esc(row.type)+'</td><td><strong>'+esc(row.base)+'</strong></td><td>'+esc(row.schedule)+'</td><td>'+esc(row.next)+'</td><td>'+esc(row.last)+'</td><td>'+(row.status==='Выполняется'?'<span class="badge warn">':'<span class="badge ok">')+esc(row.status)+'</span></td></tr>').join('')+'</tbody></table></div>';
+  } catch(e) { count.textContent='Ошибка'; box.textContent='Не удалось загрузить список автоматизаций: '+e.message; }
+}
+
 async function saveBackupSchedule() {
   $('saveBackupSchedule').disabled = true;
   const maximum = Number($('backupMaxCount').value);
@@ -1410,6 +1440,7 @@ async function saveBackupSchedule() {
   $('saveBackupSchedule').disabled = false;
   if (r.error) { $('backupScheduleStatus').textContent = 'Ошибка: ' + r.error; return; }
   await loadBackupSchedule();
+  await loadAutomationList();
 }
 let backupPickerCurrent = '';
 async function loadBackupPicker(path) {
@@ -1469,7 +1500,7 @@ function loadTab(t) {
   if (t === 'containers') { loadContainers().then(loadLogs); loadMemory(); }
   else if (t === 'bases') loadBases();
   else if (t === 'pg') loadPg();
-  else if (t === 'automation') { loadBackupSchedule(); loadWeeklyUpdateSchedule(); }
+  else if (t === 'automation') { loadBackupSchedule(); loadWeeklyUpdateSchedule(); loadAutomationList(); }
   else if (t === 'files') loadFiles();
   else if (t === 'build') loadBuild();
   else if (t === 'settings') loadSettings();
@@ -1844,7 +1875,7 @@ loadWeeklyUpdateSchedule();
    const active = document.querySelector('#tabs button.on');
    if (!active) return;
    const tab = active.dataset.tab;
-   if (['containers', 'bases', 'pg', 'files'].includes(tab)) loadTab(tab);
+   if (['containers', 'bases', 'pg', 'files', 'automation'].includes(tab)) loadTab(tab);
  }, 15000);
 document.addEventListener('click', e => {
   if (e.target.closest('#chooseBackupDir')) openBackupPicker();
