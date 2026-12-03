@@ -39,30 +39,11 @@ STAMP="$(date +%Y%m%d_%H%M%S)_$$"; LOG="$LOG_DIR/import_$STAMP.log"
 log(){ echo "[$(date '+%F %T')] $*" | tee -a "$LOG"; }
 compose(){ $DOCKER compose "$@"; }
 log "Источник: $HOST_FILE ($(numfmt --to=iec "$SIZE")); контейнерный путь: $CONTAINER_FILE"
-log "ИБ=$IB; PostgreSQL=$DB на postgres:5432"
+log "ИБ=$IB; определяю подключение PostgreSQL по данным RAC."
 exec 9>"/tmp/1c-import-$IB.lock"
 flock -n 9 || die "для ИБ '$IB' уже выполняется импорт"
 compose ps --status running --services | grep -qx postgres || die "postgres не запущен"
 compose ps --status running --services | grep -qx onec-server || die "onec-server не запущен"
-
-# Если пользователь БД отличается от bootstrap-пользователя из .env,
-# создаём/обновляем отдельную роль с LOGIN и CREATEDB. Этого достаточно,
-# чтобы RAC мог создать отдельную базу PostgreSQL для новой ИБ.
-PG_ADMIN_USER="${POSTGRES_USER:-postgres}"
-if [[ "$DB_USER" != "$PG_ADMIN_USER" ]]; then
-  [[ -n "$DB_PASS" ]] || die "для отдельного пользователя PostgreSQL нужен пароль"
-  log "Подготавливаю пользователя PostgreSQL '$DB_USER' с правом CREATEDB."
-  ROLE_SQL="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql \
-    -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -v role="$DB_USER" -v pwd="$DB_PASS" -Atc \
-    "SELECT format('CREATE ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role')")"
-  if [[ -n "$ROLE_SQL" ]]; then
-    compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -c "$ROLE_SQL"
-  fi
-  ROLE_SQL="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql \
-    -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -v role="$DB_USER" -v pwd="$DB_PASS" -Atc \
-    "SELECT format('ALTER ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd')")"
-  compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -c "$ROLE_SQL"
-fi
 
 compose exec -T onec-server test -r "$CONTAINER_FILE" || die "onec-server не видит файл. Проверьте mount BACKUP_DIR"
 CSIZE="$(compose exec -T onec-server stat -c %s "$CONTAINER_FILE" | tr -d '\r')"
@@ -104,6 +85,47 @@ else
   IBID="$(printf '%s\n' "$SUMMARY" | find_ib | tr -d '\r')"
   [[ -n "$IBID" ]] || die "RAC не вернул UUID созданной ИБ"
 fi
+# Для существующей ИБ фактическое подключение к PostgreSQL всегда берём из RAC.
+# Значения .env и веб-формы используются только при создании новой ИБ.
+if [[ -n "$IBID" && "$NEW_BASE_ONLY" != "new" ]]; then
+  IB_INFO="$(compose exec -T onec-server "$RAC" infobase info --cluster="$CLUSTER" --infobase="$IBID" 2>&1)" || {
+    printf '%s\\n' "$IB_INFO" | tee -a "$LOG"
+    die "не удалось получить параметры подключения ИБ '$IB' через RAC"
+  }
+  RAC_DBMS="$(printf '%s\\n' "$IB_INFO" | awk -F: '$1 ~ /^[[:space:]]*dbms[[:space:]]*$/ {sub(/^[[:space:]]*/, "", $2); sub(/[[:space:]]*$/, "", $2); print $2; exit}')"
+  RAC_DB="$(printf '%s\\n' "$IB_INFO" | awk -F: '$1 ~ /^[[:space:]]*db-name[[:space:]]*$/ {sub(/^[[:space:]]*/, "", $2); sub(/[[:space:]]*$/, "", $2); print $2; exit}')"
+  RAC_DB_USER="$(printf '%s\\n' "$IB_INFO" | awk -F: '$1 ~ /^[[:space:]]*db-user[[:space:]]*$/ {sub(/^[[:space:]]*/, "", $2); sub(/[[:space:]]*$/, "", $2); print $2; exit}')"
+  RAC_DB_SERVER="$(printf '%s\\n' "$IB_INFO" | awk -F: '$1 ~ /^[[:space:]]*db-server[[:space:]]*$/ {sub(/^[[:space:]]*/, "", $2); sub(/[[:space:]]*$/, "", $2); print $2; exit}')"
+  [[ "$RAC_DBMS" == "PostgreSQL" ]] || die "ИБ '$IB' подключена не к PostgreSQL (СУБД: ${RAC_DBMS:-не определена})"
+  [[ "$RAC_DB" =~ ^[A-Za-z0-9_.-]{1,63}$ && "$RAC_DB" != "." && "$RAC_DB" != ".." ]] || die "RAC вернул некорректное имя PostgreSQL-базы: ${RAC_DB:-пусто}"
+  [[ "$RAC_DB_USER" =~ ^[A-Za-z0-9_.-]{1,64}$ ]] || die "RAC вернул некорректного пользователя PostgreSQL: ${RAC_DB_USER:-пусто}"
+  [[ "$RAC_DB_SERVER" == postgres* ]] || die "ИБ '$IB' подключена к другому серверу PostgreSQL: $RAC_DB_SERVER; автоматическое обновление в этом контейнере отменено"
+  DB="$RAC_DB"
+  DB_USER="$RAC_DB_USER"
+  log "RAC определил подключение: PostgreSQL=$DB; пользователь=$DB_USER; сервер=$RAC_DB_SERVER."
+else
+  log "Использую параметры PostgreSQL для новой ИБ: база=$DB; пользователь=$DB_USER."
+fi
+[[ -n "$DB_PASS" ]] || die "не задан пароль PostgreSQL для пользователя '$DB_USER'. Пароль нельзя получить из RAC; укажите пароль этой роли в настройках/параметрах импорта."
+# Если пользователь БД отличается от bootstrap-пользователя из .env,
+# создаём/обновляем отдельную роль с LOGIN и CREATEDB. Этого достаточно,
+# чтобы RAC мог создать отдельную базу PostgreSQL для новой ИБ.
+PG_ADMIN_USER="${POSTGRES_USER:-postgres}"
+if [[ "$NEW_BASE_ONLY" == "new" && "$DB_USER" != "$PG_ADMIN_USER" ]]; then
+  [[ -n "$DB_PASS" ]] || die "для отдельного пользователя PostgreSQL нужен пароль"
+  log "Подготавливаю пользователя PostgreSQL '$DB_USER' с правом CREATEDB."
+  ROLE_SQL="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql \
+    -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -v role="$DB_USER" -v pwd="$DB_PASS" -Atc \
+    "SELECT format('CREATE ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role')")"
+  if [[ -n "$ROLE_SQL" ]]; then
+    compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -c "$ROLE_SQL"
+  fi
+  ROLE_SQL="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql \
+    -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -v role="$DB_USER" -v pwd="$DB_PASS" -Atc \
+    "SELECT format('ALTER ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd')")"
+  compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -c "$ROLE_SQL"
+fi
+
 log "UUID ИБ: $IBID"
 # Регистрация новой ИБ через RAC сразу доступна работающему кластеру.
 # Для восстановления .dt и создания базы перезапуск onec-server не нужен:
