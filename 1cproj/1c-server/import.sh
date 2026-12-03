@@ -91,9 +91,7 @@ if [[ "$KIND" == cf ]]; then
   [[ -n "$IBID" ]] || die "информационная база '$IB' не зарегистрирована в кластере"
   log "Обновляю конфигурацию существующей ИБ '$IB' (UUID $IBID); параметры регистрации и контейнер не изменяю."
 elif [[ -n "$IBID" && "$NEW_BASE_ONLY" != "new" ]]; then
-  [[ -n "$USER_1C" && -n "$PASS_1C" ]] || die "для изменения параметров существующей ИБ '$IB' укажите пользователя и пароль администратора 1С в веб-панели"
-  log "ИБ уже зарегистрирована (UUID $IBID). Обновляю параметры СУБД с авторизацией администратора ИБ."
-  compose exec -T onec-server "$RAC" infobase update --cluster="$CLUSTER" --infobase="$IBID" --infobase-user="$USER_1C" --infobase-pwd="$PASS_1C" --dbms=PostgreSQL --db-server="postgres port=5432" --db-name="$DB" --db-user="$DB_USER" --db-pwd="$DB_PASS" 2>&1 | tee -a "$LOG"
+  log "Использую существующую регистрацию ИБ '$IB' (UUID $IBID) без изменения её параметров подключения."
 else
   log "Создаю регистрацию ИБ и PostgreSQL-базу '$DB'."
   compose exec -T onec-server "$RAC" infobase create --cluster="$CLUSTER" --name="$IB" --dbms=PostgreSQL --db-server="postgres port=5432" --db-name="$DB" --db-user="$DB_USER" --db-pwd="$DB_PASS" --locale=ru --create-database 2>&1 | tee -a "$LOG"
