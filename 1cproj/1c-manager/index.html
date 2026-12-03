@@ -543,8 +543,8 @@ input[type="checkbox"],input[type="radio"]{
         <label class="backup-enable"><input id="weeklyUpdateEnabled" type="checkbox"> Включить автоматическое обновление</label>
         <div class="backup-settings-grid">
           <label>Информационные базы для обновления</label>
-          <div id="weeklyUpdateBases" class="backup-schedule-bases"><span class="mut">Загрузка баз…</span></div>
-          <div id="weeklyUpdateBaseSummary" class="mut">Выберите базы 1С</div>
+          <div id="weeklyUpdateBases" class="backup-schedule-bases" style="grid-column:1/-1;border:1px solid var(--line);border-radius:9px;padding:10px 12px;max-height:180px;overflow:auto"><span class="mut">Загрузка баз…</span></div>
+          <div id="weeklyUpdateBaseSummary" class="mut" style="grid-column:1/-1">Выберите базы 1С</div>
           <label for="weeklyUpdateUrl">Публичная ссылка Яндекс Диска (.cf)</label>
           <input id="weeklyUpdateUrl" type="url" placeholder="https://disk.yandex.ru/d/…" style="flex:1 1 320px;min-width:220px">
           <label for="weeklyUpdateDay">День недели</label>
