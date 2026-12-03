@@ -953,7 +953,7 @@ def unlock_infobase_after_backup(base_name, lock_info):
 
 # ---------------- еженедельное автоматическое обновление .cf ----------------
 update_schedule_lock = threading.Lock()
-update_schedule = {"enabled": False, "base": "", "bases": [], "yandex_url": "", "weekday": 6,
+update_schedule = {"enabled": False, "base": "", "bases": [], "terminate_users": False, "yandex_url": "", "weekday": 6,
                    "weekly_time": "03:00", "username": "", "password": "", "db_password": "",
                    "next_run": None, "last_run": None, "last_result": "Расписание не настроено"}
 update_schedule_path = None
@@ -984,6 +984,7 @@ def load_update_schedule():
             data = json.load(f)
         if isinstance(data, dict):
             update_schedule.update(data)
+            update_schedule["terminate_users"] = update_schedule.get("terminate_users") is True
             saved_bases = update_schedule.get("bases")
             if not isinstance(saved_bases, list) or not saved_bases:
                 legacy_base = str(update_schedule.get("base", "")).strip()
@@ -1026,6 +1027,7 @@ def save_update_schedule_request(body):
     username = str(body.get("username", "")).strip()
     password = body.get("password", "")
     db_password = body.get("db_password", "")
+    terminate_users = body.get("terminate_users") is True
     weekday = body.get("weekday", 6)
     clock_time = body.get("weekly_time", "03:00")
     if enabled and not selected_bases: raise ValueError("Выберите хотя бы одну информационную базу 1С")
@@ -1048,7 +1050,8 @@ def save_update_schedule_request(body):
     with update_schedule_lock:
         old = update_schedule.get("password", "")
         old_db = update_schedule.get("db_password", "")
-        update_schedule.update({"enabled":enabled, "base":base, "bases":selected_bases, "yandex_url":url,
+        update_schedule.update({"enabled":enabled, "base":base, "bases":selected_bases,
+            "terminate_users":terminate_users, "yandex_url":url,
             "weekday":weekday, "weekly_time":clock_time, "username":username,
             "password":password or old, "db_password":db_password or old_db,
             "next_run":next_weekly_update(weekday, clock_time) if enabled else None,
@@ -1116,18 +1119,24 @@ def run_weekly_update():
     blocked = []
     for name in selected_bases:
         active = [x for x in sessions if x.get("infobase") == by_name[name]]
-        if active:
+        if active and not settings.get("terminate_users"):
             blocked.append("%s (%d)" % (name, len(active)))
     if blocked:
-        raise RuntimeError("Обновление всех выбранных баз отменено: есть активные сеансы — %s. Пользователи не отключались." % ", ".join(blocked))
+        raise RuntimeError("Обновление всех выбранных баз отменено: есть активные сеансы — %s. Включите опцию «Выкидывать пользователей при обновлении» или отключите пользователей вручную." % ", ".join(blocked))
 
     results = []
     for base in selected_bases:
+        lock_info = None
         try:
             current_sessions = parse_rac(rac_call("session", "list", "--cluster=" + cluster))
             active_now = [x for x in current_sessions if x.get("infobase") == by_name[base]]
-            if active_now:
+            if active_now and not settings.get("terminate_users"):
                 raise RuntimeError("обнаружены активные сеансы (%d); база пропущена" % len(active_now))
+            if settings.get("terminate_users"):
+                lock_info = lock_infobase_for_backup(base, {
+                    "username": settings.get("username", ""),
+                    "password": settings.get("password", "")
+                })
             filename, path = download_update_cf(settings["yandex_url"], base)
             command = ["bash", os.path.join(cfg["server_dir"], "import.sh"), base, filename, "cf",
                        settings.get("username", ""), settings.get("password", ""), "",
@@ -1146,6 +1155,12 @@ def run_weekly_update():
             results.append("✓ %s — успешно" % base)
         except Exception as e:
             results.append("✗ %s — %s" % (base, e))
+        finally:
+            if lock_info:
+                try:
+                    unlock_infobase_after_backup(base, lock_info)
+                except Exception as unlock_error:
+                    results.append("⚠ %s — не удалось восстановить разрешения базы: %s" % (base, unlock_error))
     succeeded = sum(1 for item in results if item.startswith("✓"))
     return "Обновление завершено: %d из %d. " % (succeeded, len(selected_bases)) + "; ".join(results)
 
