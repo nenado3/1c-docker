@@ -2073,9 +2073,15 @@ async function refreshUpdateAvailability() {
   $('updateUsers').textContent = active.length
     ? 'В базе активны сеансы: ' + active.length + '. Сначала завершите их.'
     : 'Активных сеансов нет. Можно загружать обновление.';
-  button.disabled = active.length > 0 || !baseId || !!bases.error || !!sessions.error || !($('updateFile').files[0] || updateYandexFile);
+  button.disabled = active.length > 0 || !baseId || !!bases.error || !!sessions.error || !($('updateFile').files[0] || (updateYandexFile && updateYandexFile.ib === ib));
 }
-$('updateBase').onchange = refreshUpdateAvailability;
+$('updateBase').onchange = async () => {
+  if (updateYandexFile && updateYandexFile.ib !== $('updateBase').value) {
+    updateYandexFile = null;
+    $('updateStatus').textContent = 'База изменена. Скачайте файл с Яндекс Диска заново для выбранной базы.';
+  }
+  await refreshUpdateAvailability();
+};
 setInterval(() => {
   if ($('dlgUpdate').open && $('updateBase').value) refreshUpdateAvailability();
 }, 3000);
@@ -2100,6 +2106,12 @@ $('updateKick').onclick = async () => {
 $('updateUpload').onclick = async () => {
   const ib = $('updateBase').value, file = $('updateFile').files[0], remoteFile = updateYandexFile;
   const filename = file ? file.name : (remoteFile && remoteFile.filename);
+  if (!file && remoteFile && remoteFile.ib !== ib) {
+    updateYandexFile = null;
+    $('updateStatus').textContent = 'Файл был скачан для другой базы. Скачайте его заново для выбранной базы.';
+    await refreshUpdateAvailability();
+    return;
+  }
   if (!ib) { $('updateStatus').textContent = 'Выберите базу.'; return; }
   if (!filename || !/\.cf$/i.test(filename)) { $('updateStatus').textContent = 'Выберите файл .cf или скачайте его с Яндекс Диска.'; return; }
   await refreshUpdateAvailability();
