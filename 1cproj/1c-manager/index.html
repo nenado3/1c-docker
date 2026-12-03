@@ -163,7 +163,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 @media(max-width:620px){#dlgBuild .build-body{padding:17px}#dlgBuild .build-pick,#dlgBuild .build-memory-grid{grid-template-columns:1fr}#dlgBuild .build-actions{flex-direction:column-reverse}#dlgBuild .build-actions button{width:100%}}
 @media(max-width:650px){.settings-hero{padding:20px}.settings-hero h2{font-size:21px}.settings-card-body{grid-template-columns:1fr;padding:16px}.settings-card-head{padding:14px 16px}.settings-actions{top:8px;bottom:auto;align-items:stretch;flex-direction:column}.settings-actions .row{margin:0}.settings-actions .b{flex:1}}
 
-.backup-groups{display:grid;gap:12px;margin:10px 0 16px}.backup-group{overflow:hidden;border:1px solid var(--line);border-radius:11px;background:var(--bg)}.backup-group>summary{display:flex;align-items:center;gap:10px;padding:13px 15px;background:var(--card);cursor:pointer;list-style:none;font-weight:650}.backup-group>summary::-webkit-details-marker{display:none}.backup-group>summary:after{content:"⌄";margin-left:auto;color:var(--mut);font-size:19px;transition:transform .18s}.backup-group[open]>summary{border-bottom:1px solid var(--line)}.backup-group[open]>summary:after{transform:rotate(180deg)}.backup-group-count{margin-left:auto;color:var(--mut);font-size:12px;font-weight:500}.backup-group table{margin:0}.backup-group th,.backup-group td{padding:8px 11px}.backup-group .backup-empty{padding:14px;color:var(--mut)}.backup-group-content{padding:8px 10px 10px}.backup-subgroup{margin:7px 0;border-radius:8px;background:var(--bg)}.backup-subgroup>summary{padding:10px 12px;background:var(--bg);font-weight:550}.backup-subgroup[open]>summary{border-bottom:1px solid var(--line)}.backup-subgroup .backup-group-content{padding:8px 8px 8px 18px}
+.backup-file-actions{display:flex;gap:5px;flex-wrap:wrap}.backup-file-actions .b{margin:0;padding:5px 8px;font-size:12px}.backup-folder-clean{margin-left:auto;flex:none;padding:5px 8px!important;font-size:11px!important}.backup-groups{display:grid;gap:12px;margin:10px 0 16px}.backup-group{overflow:hidden;border:1px solid var(--line);border-radius:11px;background:var(--bg)}.backup-group>summary{display:flex;align-items:center;gap:10px;padding:13px 15px;background:var(--card);cursor:pointer;list-style:none;font-weight:650}.backup-group>summary::-webkit-details-marker{display:none}.backup-group>summary:after{content:"⌄";margin-left:auto;color:var(--mut);font-size:19px;transition:transform .18s}.backup-group[open]>summary{border-bottom:1px solid var(--line)}.backup-group[open]>summary:after{transform:rotate(180deg)}.backup-group-count{margin-left:auto;color:var(--mut);font-size:12px;font-weight:500}.backup-group table{margin:0}.backup-group th,.backup-group td{padding:8px 11px}.backup-group .backup-empty{padding:14px;color:var(--mut)}.backup-group-content{padding:8px 10px 10px}.backup-subgroup{margin:7px 0;border-radius:8px;background:var(--bg)}.backup-subgroup>summary{padding:10px 12px;background:var(--bg);font-weight:550}.backup-subgroup[open]>summary{border-bottom:1px solid var(--line)}.backup-subgroup .backup-group-content{padding:8px 8px 8px 18px}
 
 /* Оформление окна импорта */
 #dlgImport{width:min(680px,calc(100vw - 28px));max-width:680px;max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid var(--line);border-radius:18px;box-shadow:0 24px 80px rgba(0,0,0,.28)}
@@ -608,8 +608,9 @@ input[type="checkbox"],input[type="radio"]{
   <section id="t-files">
 
     <h2>Выгрузки сервера (backup) <span class="mut mono" id="dirBackups"></span></h2>
+    <div id="filesStatus" class="mut" role="status" aria-live="polite"></div>
     <div id="fBackups" class="backup-groups"></div>
-    <p class="mut">Папки резервных копий показываются целиком, со всеми вложенными каталогами; файлы выгрузок (.dt/.cf) можно скачать по ссылке.</p>
+    <p class="mut">Папки резервных копий показываются целиком со всеми вложенными каталогами. Файлы можно скачать или удалить, содержимое папок — очистить. Удаление выполняется без возможности восстановления.</p>
   </section>
 
   <section id="t-build">
@@ -1215,7 +1216,6 @@ async function loadPg() {
 function fileRows(list, kind) {
   const tree = list.tree || [];
   if (!tree.length) return '<div class="mut">Папка выгрузок пуста.</div>';
-  const byPath = new Map(tree.map(entry => [entry.path, entry]));
   const childrenOf = parent => {
     const prefix = parent ? parent + '/' : '';
     return tree.filter(entry => {
@@ -1225,23 +1225,25 @@ function fileRows(list, kind) {
     });
   };
   const countFiles = path => tree.filter(entry =>
-    entry.type === 'file' && (entry.path === path || entry.path.startsWith(path + '/'))
+    entry.type === 'file' && entry.path.startsWith(path + '/')
   ).length;
   const fileRow = file => '<tr><td class="mono">' + esc(file.name) + '</td><td>' + fmtSize(file.size) +
-    '</td><td>' + fmtDate(file.mtime) + '</td><td>' +
+    '</td><td>' + fmtDate(file.mtime) + '</td><td><div class="backup-file-actions">' +
     '<a class="b" style="text-decoration:none;display:inline-block" href="/download?token=' +
-    encodeURIComponent(TOKEN) + '&dir=' + kind + '&name=' + encodeURIComponent(file.path) + '">Скачать</a></td></tr>';
+    encodeURIComponent(TOKEN) + '&dir=' + kind + '&name=' + encodeURIComponent(file.path) + '">Скачать</a>' +
+    '<button class="b red" type="button" data-file-delete="' + esc(file.path) + '">Удалить</button></div></td></tr>';
   const renderContents = parent => {
     const children = childrenOf(parent);
     const dirs = children.filter(entry => entry.type === 'dir');
     const files = children.filter(entry => entry.type === 'file');
     return dirs.map(dir => renderDir(dir)).join('') +
-      (files.length ? '<table><thead><tr><th>Файл</th><th>Размер</th><th>Дата</th><th></th></tr></thead><tbody>' +
+      (files.length ? '<table><thead><tr><th>Файл</th><th>Размер</th><th>Дата</th><th>Действия</th></tr></thead><tbody>' +
         files.map(fileRow).join('') + '</tbody></table>' : '');
   };
   const renderDir = dir => {
     const count = countFiles(dir.path);
     return '<details class="backup-group backup-subgroup"><summary>📁 ' + esc(dir.name) +
+      '<button class="b sec backup-folder-clean" type="button" data-folder-clean="' + esc(dir.path) + '">Очистить папку</button>' +
       '<span class="backup-group-count">' + count + ' ' +
       (count === 1 ? 'файл' : count < 5 ? 'файла' : 'файлов') +
       '</span></summary><div class="backup-group-content">' + renderContents(dir.path) +
@@ -1254,20 +1256,51 @@ function fileRows(list, kind) {
   if (rootFiles.length) groups.push(
     '<details class="backup-group"><summary>📄 Файлы в корне<span class="backup-group-count">' +
     rootFiles.length + ' ' + (rootFiles.length === 1 ? 'файл' : rootFiles.length < 5 ? 'файла' : 'файлов') +
-    '</span></summary><div class="backup-group-content"><table><thead><tr><th>Файл</th><th>Размер</th><th>Дата</th><th></th></tr></thead><tbody>' +
+    '</span></summary><div class="backup-group-content"><table><thead><tr><th>Файл</th><th>Размер</th><th>Дата</th><th>Действия</th></tr></thead><tbody>' +
     rootFiles.map(fileRow).join('') + '</tbody></table></div></details>'
   );
   return groups.join('');
 }
+async function manageBackupFile(operation, path) {
+  const folder = operation === 'clean_folder';
+  const question = folder
+    ? 'Очистить папку «' + path + '»? Все видимые файлы и вложенные папки внутри будут удалены без возможности восстановления. Сама выбранная папка останется.'
+    : 'Удалить файл «' + path + '» без возможности восстановления?';
+  if (!confirm(question)) return;
+  const status = $('filesStatus');
+  status.textContent = folder ? 'Очищаю папку…' : 'Удаляю файл…';
+  const result = await api('/api/files_manage', {operation, path});
+  if (result.error) {
+    status.textContent = 'Ошибка: ' + result.error;
+    return;
+  }
+  status.textContent = folder
+    ? 'Папка очищена. Удалено файлов: ' + result.removed_files + ', вложенных папок: ' + result.removed_folders + '.'
+    : 'Файл удалён: ' + path;
+  await loadFiles();
+}
 async function loadFiles() {
   const r = await api('/api/files');
-  if (r.error) return;
+  if (r.error) { $('filesStatus').textContent = 'Ошибка загрузки списка: ' + r.error; return; }
   $('dirBackups').textContent = r.backups.dir;
   $('fBackups').innerHTML = fileRows(r.backups, 'backups');
   // Раздел списка файлов лицензий удалён вместе с клиентской вкладкой.
   // Не обращаемся к отсутствующим элементам DOM: загрузка файлов не должна
   // прерывать инициализацию остальных элементов веб-панели.
 }
+$('fBackups').addEventListener('click', event => {
+  const remove = event.target.closest('[data-file-delete]');
+  const clean = event.target.closest('[data-folder-clean]');
+  if (remove) {
+    event.preventDefault();
+    event.stopPropagation();
+    manageBackupFile('delete_file', remove.dataset.fileDelete);
+  } else if (clean) {
+    event.preventDefault();
+    event.stopPropagation();
+    manageBackupFile('clean_folder', clean.dataset.folderClean);
+  }
+});
 
 async function loadMemory() {
   const r = await api('/api/memory');
