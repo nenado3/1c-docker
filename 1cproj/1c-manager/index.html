@@ -1515,9 +1515,20 @@ async function loadAutomationList() {
     if (backup.error || update.error) throw new Error(backup.error || update.error);
     const when = ts => ts ? new Date(Number(ts) * 1000).toLocaleString('ru-RU') : '—';
     const rows = [], selected = Array.isArray(backup.selected_bases) ? backup.selected_bases : [];
+    const backupRuns = Array.isArray(backup.runs) ? backup.runs : [];
+    const disabledDaily = new Set(backup.disabled_daily_bases || []);
+    const disabledMonthly = new Set(backup.disabled_monthly_bases || []);
     selected.forEach(base => {
-      if (backup.enabled) rows.push({type:'Резервная копия .dt',base,stopType:'daily_backup',schedule:'Ежедневно в '+(backup.daily_time||'02:00'),next:when(backup.next_run),last:when(backup.last_run),status:backup.running?'Выполняется':'Активна'});
-      if (backup.monthly_enabled) rows.push({type:'Месячная копия .dt',base,stopType:'monthly_backup',schedule:'1-го числа каждого месяца, 02:00',next:when(backup.monthly_next_run),last:when(backup.last_run),status:backup.running?'Выполняется':'Активна'});
+      const dailyRun = backupRuns.find(item => item.base === base && item.kind === 'daily');
+      const monthlyRun = backupRuns.find(item => item.base === base && item.kind === 'monthly');
+      if (backup.enabled && !disabledDaily.has(base)) rows.push({type:'Резервная копия .dt',base,stopType:'daily_backup_base',stopBase:base,schedule:'Ежедневно в '+(backup.daily_time||'02:00'),next:when(backup.next_run),last:when(backup.last_run),status:dailyRun ? dailyRun.status : 'Активна'});
+      if (backup.monthly_enabled && !disabledMonthly.has(base)) rows.push({type:'Месячная копия .dt',base,stopType:'monthly_backup_base',stopBase:base,schedule:'1-го числа каждого месяца, 02:00',next:when(backup.monthly_next_run),last:when(backup.last_run),status:monthlyRun ? monthlyRun.status : 'Активна'});
+    });
+    backupRuns.forEach(run => {
+      const alreadyShown = rows.some(row => row.base === run.base && row.stopType === (run.kind === 'monthly' ? 'monthly_backup_base' : 'daily_backup_base'));
+      if (!alreadyShown) rows.push({type:run.kind === 'monthly' ? 'Месячная копия .dt' : 'Резервная копия .dt',base:run.base,
+        stopType:run.kind === 'monthly' ? 'monthly_backup_base' : 'daily_backup_base',stopBase:run.base,
+        schedule:'Текущий запуск',next:'—',last:when(backup.last_run),status:run.status});
     });
     if (update.enabled && (Array.isArray(update.bases) ? update.bases.length : update.base)) {
       const days=['в понедельник','во вторник','в среду','в четверг','в пятницу','в субботу','в воскресенье'];
@@ -1537,7 +1548,7 @@ async function loadAutomationList() {
       rows.map(row=>'<tr><td>'+esc(row.type)+'</td><td><strong>'+esc(row.base)+'</strong></td><td>'+esc(row.schedule)+'</td><td>'+esc(row.next)+'</td><td>'+esc(row.last)+'</td><td>'+(['Выполняется','Подготовка','Скачивание .cf','Обновление','Ожидает запуска'].includes(row.status)?'<span class="badge warn">':'<span class="badge ok">')+esc(row.status)+'</span></td><td><button type="button" class="b danger" data-stop-automation="'+esc(row.stopType)+'" data-stop-base="'+esc(row.stopBase||'')+'">Завершить</button></td></tr>').join('')+'</tbody></table></div>';
     box.querySelectorAll('[data-stop-automation]').forEach(button => {
       button.addEventListener('click', async () => {
-        if (!confirm(button.dataset.stopAutomation === 'update_base' ? 'Выключить автоматическое обновление базы '+button.dataset.stopBase+'? Эта база будет удалена из расписания, а её текущий процесс остановлен.' : 'Выключить эту автоматизацию?')) return;
+        if (!confirm(button.dataset.stopAutomation === 'update_base' ? 'Выключить автоматическое обновление базы '+button.dataset.stopBase+'? Эта база будет удалена из расписания, а её текущий процесс остановлен.' : ['daily_backup_base','monthly_backup_base'].includes(button.dataset.stopAutomation) ? 'Выключить '+(button.dataset.stopAutomation === 'monthly_backup_base' ? 'месячную' : 'ежедневную')+' выгрузку базы '+button.dataset.stopBase+'? Её текущий процесс будет остановлен, остальные базы продолжат работу.' : 'Выключить эту автоматизацию?')) return;
         button.disabled = true;
         button.textContent = 'Выключаю…';
         const result = await api('/api/stop_automation', {type:button.dataset.stopAutomation,base:button.dataset.stopBase});
