@@ -1918,7 +1918,7 @@ $('dKickUsers').onclick = async () => {
   if (!confirm('Завершить все ' + sessions.length + ' сеансов базы «' + $('dName').value + '»? Несохранённые данные пользователей могут быть потеряны.')) return;
   $('dKickUsers').disabled = true;
   await runAction({action:'session_kill_many', ids:sessions.map(x => x.session)});
-  await refreshDumpSessions();
+  $('dSessions').textContent = 'Команда завершения отправлена. Через несколько секунд нажмите «Обновить список».';
 };
 $('dtName').addEventListener('input', () => { $('dtDbName').value = $('dtName').value.trim(); });
 $('dOk').onclick = () => { $('dlgDump').close();
