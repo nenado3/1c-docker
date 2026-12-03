@@ -2127,6 +2127,7 @@ $('updateUpload').onclick = async () => {
     updateYandexFile = null;
     $('updateYandexUrl').value = '';
     $('updateStatus').textContent = 'Обновление передано на выполнение.';
+    $('dlgUpdate').close();
   } catch (e) { $('updateStatus').textContent = 'Ошибка: ' + e.message; }
   finally { await refreshUpdateAvailability(); $('updateProgress').style.display = 'none'; }
 };
