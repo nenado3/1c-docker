@@ -954,7 +954,7 @@ def unlock_infobase_after_backup(base_name, lock_info):
 # ---------------- еженедельное автоматическое обновление .cf ----------------
 update_schedule_lock = threading.Lock()
 update_schedule = {"enabled": False, "base": "", "yandex_url": "", "weekday": 6,
-                   "weekly_time": "03:00", "username": "", "password": "",
+                   "weekly_time": "03:00", "username": "", "password": "", "db_password": "",
                    "next_run": None, "last_run": None, "last_result": "Расписание не настроено"}
 update_schedule_path = None
 update_running = False
@@ -997,6 +997,7 @@ def update_schedule_snapshot():
     with update_schedule_lock:
         result = dict(update_schedule)
         result["password_set"] = bool(result.pop("password", ""))
+        result["db_password_set"] = bool(result.pop("db_password", ""))
         result["running"] = update_running
         return result
 
@@ -1006,6 +1007,7 @@ def save_update_schedule_request(body):
     url = str(body.get("yandex_url", "")).strip()
     username = str(body.get("username", "")).strip()
     password = body.get("password", "")
+    db_password = body.get("db_password", "")
     weekday = body.get("weekday", 6)
     clock_time = body.get("weekly_time", "03:00")
     if enabled and not NAME_RE.fullmatch(base): raise ValueError("Выберите информационную базу 1С")
@@ -1015,18 +1017,23 @@ def save_update_schedule_request(body):
             raise ValueError("Укажите публичную HTTPS-ссылку на файл .cf в Яндекс Диске")
         if not username or not password and not update_schedule.get("password"):
             raise ValueError("Укажите пользователя и пароль администратора 1С")
+        if not db_password and not update_schedule.get("db_password"):
+            raise ValueError("Укажите пароль пользователя PostgreSQL, подключённого к выбранной базе")
     try: weekday = int(weekday)
     except (TypeError, ValueError): raise ValueError("Некорректный день недели")
     if weekday < 0 or weekday > 6: raise ValueError("Некорректный день недели")
     if not isinstance(clock_time, str) or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", clock_time):
         raise ValueError("Укажите время в формате ЧЧ:ММ")
-    if not isinstance(password, str) or len(password) > 1024 or len(username) > 256:
+    if (not isinstance(password, str) or len(password) > 1024 or
+            not isinstance(db_password, str) or len(db_password) > 1024 or len(username) > 256):
         raise ValueError("Слишком длинные учётные данные")
     with update_schedule_lock:
         old = update_schedule.get("password", "")
+        old_db = update_schedule.get("db_password", "")
         update_schedule.update({"enabled":enabled, "base":base, "yandex_url":url,
             "weekday":weekday, "weekly_time":clock_time, "username":username,
-            "password":password or old, "next_run":next_weekly_update(weekday, clock_time) if enabled else None,
+            "password":password or old, "db_password":db_password or old_db,
+            "next_run":next_weekly_update(weekday, clock_time) if enabled else None,
             "last_result":"Еженедельное расписание сохранено" if enabled else "Автоматическое обновление выключено"})
         save_update_schedule()
     return update_schedule_snapshot()
@@ -1086,7 +1093,8 @@ def run_weekly_update():
     if active: raise RuntimeError("Обновление отменено: в базе %s активны сеансы (%d). Пользователи не отключались." % (base,len(active)))
     filename, path = download_update_cf(settings["yandex_url"],base)
     command = ["bash",os.path.join(cfg["server_dir"],"import.sh"),base,filename,"cf",
-               settings.get("username",""),settings.get("password",""),"","","", ""]
+               settings.get("username",""),settings.get("password",""),"",
+               settings.get("db_password",""),"", "", ""]
     env = os.environ.copy(); env["DOCKER"] = " ".join(cfg["docker"])
     result = subprocess.run(command,cwd=cfg["server_dir"],env=env,capture_output=True,text=True,errors="replace",timeout=6*3600)
     if result.stdout: print(result.stdout[-12000:],flush=True)
