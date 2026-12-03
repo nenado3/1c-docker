@@ -1026,7 +1026,7 @@ def update_schedule_snapshot():
         result.pop("username", None)
         result["credential_status"] = {
             name: {
-                "username": bool((item or {}).get("username")),
+                "username": str((item or {}).get("username", "")),
                 "password_set": bool((item or {}).get("password")),
                 "db_password_set": bool((item or {}).get("db_password"))
             }
