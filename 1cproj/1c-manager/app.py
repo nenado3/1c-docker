@@ -908,8 +908,9 @@ def save_backup_schedule_request(body):
                 credentials.pop(base_name, None)
         backup_schedule["credentials"] = credentials
         backup_schedule["selected_bases"] = selected
-        backup_schedule["disabled_daily_bases"] = [x for x in backup_schedule.get("disabled_daily_bases", []) if x in selected]
-        backup_schedule["disabled_monthly_bases"] = [x for x in backup_schedule.get("disabled_monthly_bases", []) if x in selected]
+        # Повторное сохранение расписания включает выбранные базы обратно.
+        backup_schedule["disabled_daily_bases"] = []
+        backup_schedule["disabled_monthly_bases"] = []
         backup_schedule["enabled"] = enabled
         backup_schedule["daily_time"] = clock_time
         backup_schedule["monthly_enabled"] = monthly_enabled
