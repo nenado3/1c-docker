@@ -1208,6 +1208,38 @@ def api_get(path, q):
             raise ValueError("не удалось прочитать каталог: " + str(e))
         parent = os.path.dirname(current) if current != os.path.dirname(current) else None
         return {"path": current, "parent": parent, "dirs": dirs}
+    if path == "/api/build_info":
+        env = read_env(cfg["server_dir"])
+        result = {"configured_version": env.get("ONEC_VERSION", ""),
+                  "server_memory_limit": env.get("SERVER_MEMORY_LIMIT", "0"),
+                  "postgres_memory_limit": env.get("POSTGRES_MEMORY_LIMIT", "0"),
+                  "images": [], "error": None}
+        if not cfg["docker"]:
+            result["error"] = "Docker недоступен"
+            return result
+        for container_name, label in (("onec-server", "Сервер 1С"), ("onec-postgres", "PostgreSQL")):
+            item = {"name": label, "container": container_name, "status": "не создан",
+                    "image": "", "image_id": "", "created": "", "size": ""}
+            try:
+                cr = dk("inspect", container_name)
+                if cr.returncode == 0:
+                    ci = json.loads(cr.stdout)[0]
+                    item["status"] = (ci.get("State") or {}).get("Status", "неизвестно")
+                    item["image"] = (ci.get("Config") or {}).get("Image", "")
+                    item["image_id"] = ci.get("Image", "")
+                    ir = dk("image", "inspect", item["image"])
+                    if ir.returncode == 0:
+                        ii = json.loads(ir.stdout)[0]
+                        item["created"] = ii.get("Created", "")
+                        size = ii.get("Size")
+                        item["size"] = ("%.1f ГБ" % (size / 1073741824.0)) if isinstance(size, (int, float)) else ""
+                        item["image_id"] = ii.get("Id", item["image_id"])
+                elif "No such" not in (cr.stderr or ""):
+                    item["error"] = (cr.stderr or cr.stdout).strip()
+            except Exception as e:
+                item["error"] = str(e)
+            result["images"].append(item)
+        return result
     if path == "/api/status":
         return {"docker": bool(cfg["docker"]), "docker_cmd": " ".join(cfg["docker"] or []),
                 "server_dir": cfg["server_dir"], "server_ok": os.path.isdir(cfg["server_dir"])}
