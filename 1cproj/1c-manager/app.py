@@ -1480,7 +1480,7 @@ class H(BaseHTTPRequestHandler):
                     except OSError: pass
                     raise
                 return self._send(200, {"filename": safe_name, "size": downloaded,
-                                        "kind": "cf", "path": dest, "source": "yandex"})
+                                        "kind": "cf", "path": dest, "ib": ib, "source": "yandex"})
             if u.path == "/api/upload":
                 if n <= 0:
                     return self._send(400, {"error": "загружаемый файл пуст"})
