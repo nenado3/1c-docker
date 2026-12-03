@@ -468,6 +468,16 @@ def do_action(body):
         write_env_value(os.path.join(d, ".env"), "SERVER_MEMORY_LIMIT", val)
         title = "Память сервера 1С: без лимита" if val == "0" else "Память сервера 1С: %s" % val
         return run_job(title, cfg["docker"] + ["compose", "up", "-d", "onec-server"], cwd=d)
+    if a == "start_containers":
+        d = project("server")
+        if not cfg["docker"]:
+            raise ValueError("Docker недоступен для этого пользователя")
+        if not os.path.isfile(os.path.join(d, ".env")):
+            raise ValueError("Сначала настройте файл .env сервера")
+        if not read_env_value(os.path.join(d, ".env"), "POSTGRES_PASSWORD"):
+            raise ValueError("Задайте уникальный POSTGRES_PASSWORD в .env до создания контейнеров")
+        return run_job("Создание контейнеров PostgreSQL и сервера 1С",
+                       cfg["docker"] + ["compose", "up", "-d", "postgres", "onec-server"], cwd=d)
     if a == "start_server":
         return script_job("Запуск сервера и создание базы", "server", "start.sh")
     if a == "start_server_with_dt":
