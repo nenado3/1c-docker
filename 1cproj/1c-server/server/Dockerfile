@@ -3,7 +3,7 @@
 ARG BASE_IMAGE=ubuntu:24.04
 FROM ${BASE_IMAGE}
 
-ARG ONEC_VERSION=8.5.1.1522
+ARG ONEC_VERSION=8.3.25.1501
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=ru_RU.UTF-8 \
@@ -24,10 +24,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Библиотеки и виртуальный дисплей (xvfb) для выгрузки базы в .dt конфигуратором прямо в контейнере сервера.
-RUN apt-get update \
+# Платформа 1С 8.3.25 использует ABI WebKitGTK 4.0 (libsoup 2.4).
+# В Ubuntu 24.04 есть только WebKitGTK 4.1, поэтому точечно берём совместимые
+# runtime-пакеты из Ubuntu 22.04 (Jammy), не меняя приоритет остальных пакетов.
+RUN printf '%s\\n' \
+        'deb http://archive.ubuntu.com/ubuntu jammy main universe' \
+        'deb http://archive.ubuntu.com/ubuntu jammy-updates main universe' \
+        'deb http://security.ubuntu.com/ubuntu jammy-security main universe' \
+        > /etc/apt/sources.list.d/jammy-webkit.list \
+    && printf '%s\\n' \
+        'Package: *' \
+        'Pin: release n=jammy' \
+        'Pin-Priority: 100' \
+        > /etc/apt/preferences.d/jammy-webkit \
+    && apt-get update \
     && apt-get install -y --no-install-recommends \
         libgtk-3-0t64 libxss1 libxt6t64 xauth xvfb fonts-dejavu \
-        libglu1-mesa libgl1 libwebkit2gtk-4.1-0 \
+        libglu1-mesa libgl1 \
+        libwebkit2gtk-4.0-37 libjavascriptcoregtk-4.0-18 libsoup2.4-1 \
     && rm -rf /var/lib/apt/lists/*
 
 RUN SYS_LIB="$(ldconfig -p | grep -m1 "libstdc++.so.6 " | sed -E "s/.*=>[[:space:]]*//")" \
@@ -64,7 +78,16 @@ RUN set -eux; \
         mv -f "$PLATFORM_DIR/libstdc++.so.6" "$PLATFORM_DIR/libstdc++.so.6.bundled"; \
     fi; \
     ln -s "$SYS_LIB" "$PLATFORM_DIR/libstdc++.so.6"; \
-    echo "libstdc++ 1С заменена ссылкой на системную: $SYS_LIB"
+    echo "libstdc++ 1С заменена ссылкой на системную: $SYS_LIB"; \
+    if [ -x "$PLATFORM_DIR/1cv8" ]; then \
+        LDD_OUTPUT="$(ldd "$PLATFORM_DIR/1cv8" 2>&1)"; \
+        printf '%s\\n' "$LDD_OUTPUT"; \
+        if printf '%s\\n' "$LDD_OUTPUT" | grep -q 'not found'; then \
+            echo "ОШИБКА: у конфигуратора 1С отсутствуют динамические библиотеки" >&2; exit 1; \
+        fi; \
+    else \
+        echo "ОШИБКА: не найден исполняемый файл конфигуратора $PLATFORM_DIR/1cv8" >&2; exit 1; \
+    fi
 
 COPY nethasp.ini /opt/1cv8/conf/nethasp.ini
 RUN mkdir -p /var/1C/licenses /home/usr1cv8/backups && chmod 1777 /var/1C/licenses /home/usr1cv8/backups
