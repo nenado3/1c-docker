@@ -613,6 +613,10 @@ input[type="checkbox"],input[type="radio"]{
   </section>
 
   <section id="t-build">
+    <h2>Текущая сборка</h2>
+    <div class="settings-status" id="buildCurrentStatus" aria-live="polite">Загрузка информации о сборке…</div>
+    <div id="buildCurrentInfo" class="settings-layout"></div>
+    <div class="row" style="margin:10px 0 20px"><button class="b sec" id="buildInfoRefresh">↻ Обновить информацию</button></div>
     <p class="mut">Сборка образов из .deb / .run. Ход выполнения виден в консоли внизу.</p>
     <div class="row">
       <button class="b" data-act="build-server">Собрать образы сервера (postgres + 1С)</button>
@@ -1268,11 +1272,35 @@ async function loadMemory() {
 
 async function loadBuild() {
   const [r, settings] = await Promise.all([api('/api/memory'), api('/api/settings')]);
+  loadBuildInfo();
   if (!r.error) {
     $('buildMem').value = r.limit || '0';
     $('buildPgMem').value = r.postgres_limit || '0';
   }
   if (!settings.error) $('buildOnecVersion').value = settings.server?.ONEC_VERSION?.value || '8.5.1.1522';
+}
+
+async function loadBuildInfo() {
+  const status = $('buildCurrentStatus'), target = $('buildCurrentInfo');
+  if (!status || !target) return;
+  status.textContent = 'Получение данных о локальных образах…';
+  const r = await api('/api/build_info');
+  if (r.error) { status.textContent = 'Не удалось получить информацию: ' + r.error; target.innerHTML = ''; return; }
+  const cards = (r.images || []).map(x => {
+    const created = x.created ? new Date(x.created).toLocaleString('ru-RU') : '—';
+    return '<div class="settings-card" style="padding:14px"><b>' + esc(x.name) + '</b>' +
+      '<div class="mut" style="margin-top:8px">Контейнер: ' + esc(x.status || '—') + '</div>' +
+      '<div class="mut">Образ: <span class="mono">' + esc(x.image || '—') + '</span></div>' +
+      '<div class="mut">Собран: ' + esc(created) + '</div>' +
+      '<div class="mut">Размер: ' + esc(x.size || '—') + '</div>' +
+      '<div class="mut mono" style="font-size:11px;overflow-wrap:anywhere">ID: ' + esc(x.image_id || '—') + '</div>' +
+      (x.error ? '<div class="mut">Ошибка: ' + esc(x.error) + '</div>' : '') + '</div>';
+  }).join('');
+  target.innerHTML = '<div class="settings-card" style="padding:14px"><b>Параметры проекта</b>' +
+    '<div class="mut" style="margin-top:8px">Версия 1С в .env: ' + esc(r.configured_version || 'не задана') + '</div>' +
+    '<div class="mut">Лимит памяти 1С: ' + esc(r.server_memory_limit || '0') + '</div>' +
+    '<div class="mut">Лимит памяти PostgreSQL: ' + esc(r.postgres_memory_limit || '0') + '</div></div>' + cards;
+  status.textContent = 'Информация о локальных образах. Дата — время создания образа, а не последнего запуска контейнера.';
 }
 
 function dirInfo(inputId, infoId, rx) {
@@ -1938,6 +1966,7 @@ $('dropOk').onclick = () => {
 $('srvDir').onchange = () => dirInfo('srvDir', 'srvDirInfo', /\.(run|deb)$/i);
 $('pgDir').onchange = () => dirInfo('pgDir', 'pgDirInfo', /\.deb$/i);
 $('buildCancel').onclick = () => $('dlgBuild').close();
+$('buildInfoRefresh').onclick = loadBuildInfo;
 $('buildOk').onclick = async () => {
   const mem = $('buildMem').value.trim();
   const pgMem = $('buildPgMem').value.trim();
