@@ -99,8 +99,16 @@ if [[ "$NEW_BASE_ONLY" == "new" && "$DB_USER" != "$PG_ADMIN_USER" ]]; then
     -v role="$DB_USER" -v pwd="$DB_PASS" <<'PGSQL'
 SELECT format('CREATE ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role') \gexec
-SELECT format('ALTER ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd') \gexec
+SELECT format('ALTER ROLE %I WITH LOGIN CREATEDB SUPERUSER PASSWORD %L', :'role', :'pwd') \gexec
 PGSQL
+  # Временные права нужны только для создания/восстановления новой ИБ.
+  # Trap снимает SUPERUSER даже при аварийном завершении import.sh.
+  revoke_import_superuser() {
+    compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql \
+      -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 \
+      -v role="$DB_USER" -c 'SELECT format(''ALTER ROLE %I NOSUPERUSER'', :'role') \gexec' >/dev/null 2>&1 || true
+  }
+  trap revoke_import_superuser EXIT
 fi
 
 if [[ "$KIND" == cf ]]; then
@@ -145,3 +153,8 @@ else
   compose exec -T onec-server "$IBCMD" infobase --dbms=PostgreSQL --db-server="postgres port=5432" --db-name="$DB" --db-user="$DB_USER" --db-pwd="$DB_PASS" config apply "${AUTH[@]}" --force 2>&1 | tee -a "$LOG"
 fi
 log "Операция ibcmd завершилась успешно."
+if [[ "$NEW_BASE_ONLY" == "new" && "$DB_USER" != "$PG_ADMIN_USER" ]]; then
+  revoke_import_superuser
+  trap - EXIT
+  log "Временные права SUPERUSER у пользователя PostgreSQL '$DB_USER' отозваны."
+fi
