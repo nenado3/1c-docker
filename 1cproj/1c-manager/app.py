@@ -439,6 +439,27 @@ def do_action(body):
                           "start-with-dt.sh", ib, filename, uploaded_file, db_name, db_user, db_pwd)
     if a == "backup_dt":
         ib = need(body, "ib", NAME_RE)
+        # Защита на стороне сервера: выгрузка запрещена, пока в базе есть сеансы.
+        # При ошибке проверки также запрещаем операцию (fail closed).
+        if not cfg["docker"]:
+            raise ValueError("Docker недоступен: невозможно проверить активные сеансы")
+        sessions_result = dk("exec", "onec-server", "bash", "-c", RAC["sessions"], timeout=30)
+        if sessions_result.returncode != 0:
+            raise ValueError("Не удалось проверить активные сеансы: %s" %
+                             (sessions_result.stderr.strip() or sessions_result.stdout.strip()))
+        bases_result = dk("exec", "onec-server", "bash", "-c", RAC["infobases"], timeout=30)
+        if bases_result.returncode != 0:
+            raise ValueError("Не удалось определить информационную базу: %s" %
+                             (bases_result.stderr.strip() or bases_result.stdout.strip()))
+        base_ids = [x.get("infobase") for x in parse_rac(bases_result.stdout)
+                    if x.get("name") == ib and x.get("infobase")]
+        if not base_ids:
+            raise ValueError("Информационная база «%s» не найдена в кластере" % ib)
+        active = [x for x in parse_rac(sessions_result.stdout)
+                  if x.get("infobase") in base_ids]
+        if active:
+            raise ValueError("В базе «%s» активны пользователи (%d сеанс(ов)). Завершите их и обновите список." %
+                             (ib, len(active)))
         user, pwd = str(body.get("user", "")).strip(), str(body.get("pwd", ""))
         args = [ib] + ([user, pwd] if user else [])
         return script_job("Выгрузка .dt базы %s" % ib, "server", "backup.sh", *args)
