@@ -461,7 +461,7 @@ input[type="checkbox"],input[type="radio"]{
 
   <section id="t-containers" class="on">
     <div class="row">
-      <button class="b" data-act="server-up">Запустить сервер (postgres + 1С)</button>
+      <button class="b" data-act="server-up">Создать контейнеры (PostgreSQL + 1С)</button>
       <button class="b sec" data-act="server-stop">Остановить сервер</button>
     </div>
     <h2>Память сервера 1С</h2>
@@ -1726,7 +1726,7 @@ document.addEventListener('click', async e => {
   }
   if (t.dataset.pickdir) { $(t.dataset.pickdir).click(); return; }
   if (t.dataset.act === 'build-server') { $('dlgBuild').showModal(); loadBuild(); return; }
-  if (t.dataset.act === 'server-up') { dtLaunchMode = 'startup'; $('dtDbName').value = $('dtName').value.trim() || 'mybase'; $('dtDbUser').value = ''; $('dtDbPwd').value = ''; $('dtDialogHint').textContent = 'Сначала запустятся PostgreSQL и сервер 1С, затем будет создана отдельная новая база PostgreSQL и восстановлен выбранный .dt. Существующие базы не перезаписываются.'; $('dtOk').textContent = 'Запустить сервер и восстановить .dt'; $('dlgDt').showModal(); return; }
+  if (t.dataset.act === 'server-up') { return runAction({action: 'start_containers'}); }
   if (t.dataset.op) {
     if (t.dataset.op === 'logs') { logsFor = t.dataset.c; loadLogs(); return; }
     return runAction({action: 'container_op', name: t.dataset.c, op: t.dataset.op});
