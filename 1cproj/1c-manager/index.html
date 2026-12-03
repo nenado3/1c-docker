@@ -523,16 +523,6 @@ input[type="checkbox"],input[type="radio"]{
   <section id="t-automation">
     <h2>Автоматизация</h2>
     <p class="mut">Настройка регулярного обновления и резервного копирования информационных баз 1С.</p>
-    <div class="settings-card" style="margin-top:16px;padding:16px">
-      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">
-        <h3 style="margin:0">Активные автоматизации</h3>
-        <span id="automationCount" class="badge">Загрузка…</span>
-      </div>
-      <div id="automationList" aria-live="polite" style="margin-top:24px"><div class="mut">Загружаю расписания…</div></div>
-    </div>
-    <div class="weekly-update-launch" style="margin-top:16px">
-      <button class="b sec" id="openWeeklyUpdate" type="button">↻ Автоматическое обновление базы 1С</button>
-    </div>
     <dialog id="dlgWeeklyUpdate" aria-labelledby="weeklyUpdateTitle">
       <div class="weekly-update-dialog-head">
         <div><h3 id="weeklyUpdateTitle">Автоматическое обновление базы 1С</h3><p>Настройка еженедельного обновления информационной базы</p></div>
@@ -563,6 +553,16 @@ input[type="checkbox"],input[type="radio"]{
     </dialog>
     <div class="backup-schedule-launch">
       <button class="b sec" id="openBackupSchedule" type="button"><span aria-hidden="true">◷</span> Автоматическое резервное копирование</button>
+    </div>
+    <div class="settings-card" style="margin-top:16px;padding:16px">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">
+        <h3 style="margin:0">Активные автоматизации</h3>
+        <span id="automationCount" class="badge">Загрузка…</span>
+      </div>
+      <div id="automationList" aria-live="polite" style="margin-top:24px"><div class="mut">Загружаю расписания…</div></div>
+    </div>
+    <div class="weekly-update-launch" style="margin-top:16px">
+      <button class="b sec" id="openWeeklyUpdate" type="button">↻ Автоматическое обновление базы 1С</button>
     </div>
     <dialog id="dlgBackupSchedule" aria-labelledby="backupScheduleTitle">
       <div class="backup-dialog-head">
