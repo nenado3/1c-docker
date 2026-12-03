@@ -98,8 +98,8 @@ if [[ "$NEW_BASE_ONLY" == "new" && "$DB_USER" != "$PG_ADMIN_USER" ]]; then
     -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 \
     -v role="$DB_USER" -v pwd="$DB_PASS" <<'PGSQL'
 SELECT format('CREATE ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd')
-WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role') \\gexec
-SELECT format('ALTER ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd') \\gexec
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role') \gexec
+SELECT format('ALTER ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd') \gexec
 PGSQL
 fi
 
