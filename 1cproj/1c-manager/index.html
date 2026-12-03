@@ -539,11 +539,12 @@ input[type="checkbox"],input[type="radio"]{
         <button class="b sec" id="closeWeeklyUpdate" type="button" aria-label="Закрыть">✕</button>
       </div>
       <div class="backup-content">
-        <p class="backup-intro">Каждую неделю панель скачает актуальный файл .cf по публичной ссылке Яндекс Диска и обновит выбранную информационную базу. Перед запуском проверяются активные сеансы: если кто-то подключён, обновление отменяется без отключения пользователей. Время указывается по часам сервера.</p>
+        <p class="backup-intro">Каждую неделю панель скачает файл .cf по публичной ссылке Яндекс Диска и последовательно обновит все выбранные информационные базы. Перед запуском проверяются активные сеансы во всех базах: если хотя бы в одной есть пользователи, обновление всего списка отменяется без отключения пользователей. Время указывается по часам сервера.</p>
         <label class="backup-enable"><input id="weeklyUpdateEnabled" type="checkbox"> Включить автоматическое обновление</label>
         <div class="backup-settings-grid">
-          <label for="weeklyUpdateBase">Информационная база</label>
-          <select id="weeklyUpdateBase" style="min-width:220px;max-width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:9px;padding:9px 11px"><option value="">Загрузка баз…</option></select>
+          <label>Информационные базы для обновления</label>
+          <div id="weeklyUpdateBases" class="backup-schedule-bases"><span class="mut">Загрузка баз…</span></div>
+          <div id="weeklyUpdateBaseSummary" class="mut">Выберите базы 1С</div>
           <label for="weeklyUpdateUrl">Публичная ссылка Яндекс Диска (.cf)</label>
           <input id="weeklyUpdateUrl" type="url" placeholder="https://disk.yandex.ru/d/…" style="flex:1 1 320px;min-width:220px">
           <label for="weeklyUpdateDay">День недели</label>
@@ -557,7 +558,7 @@ input[type="checkbox"],input[type="radio"]{
           <label for="weeklyUpdatePassword">Пароль 1С</label><input id="weeklyUpdatePassword" type="password" autocomplete="new-password" placeholder="Пароль администратора">
           <label for="weeklyUpdateDbPassword">Пароль PostgreSQL</label><input id="weeklyUpdateDbPassword" type="password" autocomplete="new-password" placeholder="Пароль пользователя PostgreSQL">
         </div>
-        <p class="backup-monthly-hint">Ссылка должна быть публичной и вести непосредственно на файл .cf. Пароли 1С и PostgreSQL хранятся в локальном файле расписания с ограниченными правами доступа. Для PostgreSQL укажите пароль роли, к которой подключена выбранная база.</p>
+        <p class="backup-monthly-hint">Ссылка должна быть публичной и вести непосредственно на файл .cf. Пароли 1С и PostgreSQL хранятся в локальном файле расписания с ограниченными правами доступа. Указанный пароль PostgreSQL должен подходить роли подключения каждой выбранной базы.</p>
         <div class="backup-actions"><button class="b" id="saveWeeklyUpdate" type="button">Сохранить расписание</button></div>
         <div id="weeklyUpdateStatus" aria-live="polite" class="backupScheduleStatus">Загрузка расписания…</div>
       </div>
@@ -1399,11 +1400,22 @@ async function loadSettings() {
 
 async function loadWeeklyUpdateSchedule() {
   const [r,b] = await Promise.all([api('/api/update_schedule'),api('/api/backup_bases')]);
-  if (b.error) { $('weeklyUpdateBase').innerHTML='<option value="">Не удалось загрузить базы</option>'; }
-  else $('weeklyUpdateBase').innerHTML='<option value="">Выберите базу</option>'+(b.items||[]).map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join('');
+  if (b.error) { $('weeklyUpdateBases').innerHTML='<span class="mut">Не удалось загрузить базы</span>'; }
+  else {
+    const selected = new Set(Array.isArray(r.bases) ? r.bases : (r.base ? [r.base] : []));
+    const bases = b.items || [];
+    $('weeklyUpdateBases').innerHTML = bases.length ? bases.map(name =>
+      '<label style="display:flex;align-items:center;gap:8px;color:var(--fg);padding:5px 0"><input type="checkbox" data-weekly-update-base="' + esc(name) + '" ' + (selected.has(name) ? 'checked' : '') + ' style="min-width:auto">' + esc(name) + '</label>'
+    ).join('') : '<span class="mut">Информационные базы не найдены</span>';
+    const updateSummary = () => {
+      const chosen = Array.from(document.querySelectorAll('[data-weekly-update-base]:checked')).map(x => x.dataset.weeklyUpdateBase);
+      $('weeklyUpdateBaseSummary').textContent = chosen.length ? 'Выбрано баз: ' + chosen.length + ' — ' + chosen.join(', ') : 'Выберите хотя бы одну базу 1С';
+    };
+    $('weeklyUpdateBases').onchange = updateSummary;
+    updateSummary();
+  }
   if (r.error) { $('weeklyUpdateStatus').textContent='Ошибка: '+r.error; return; }
   $('weeklyUpdateEnabled').checked=!!r.enabled;
-  $('weeklyUpdateBase').value=r.base||'';
   $('weeklyUpdateUrl').value=r.yandex_url||'';
   $('weeklyUpdateDay').value=String(r.weekday ?? 6);
   $('weeklyUpdateTime').value=r.weekly_time||'03:00';
@@ -1417,7 +1429,8 @@ async function loadWeeklyUpdateSchedule() {
 }
 async function saveWeeklyUpdateSchedule() {
   const button=$('saveWeeklyUpdate'); button.disabled=true;
-  const r=await api('/api/update_schedule',{enabled:$('weeklyUpdateEnabled').checked,base:$('weeklyUpdateBase').value,
+  const selectedBases=Array.from(document.querySelectorAll('[data-weekly-update-base]:checked')).map(x=>x.dataset.weeklyUpdateBase);
+  const r=await api('/api/update_schedule',{enabled:$('weeklyUpdateEnabled').checked,bases:selectedBases,
     yandex_url:$('weeklyUpdateUrl').value.trim(),weekday:Number($('weeklyUpdateDay').value),
     weekly_time:$('weeklyUpdateTime').value,username:$('weeklyUpdateUser').value.trim(),password:$('weeklyUpdatePassword').value,
     db_password:$('weeklyUpdateDbPassword').value});
@@ -1472,9 +1485,10 @@ async function loadAutomationList() {
       if (backup.enabled) rows.push({type:'Резервная копия .dt',base,schedule:'Ежедневно в '+(backup.daily_time||'02:00'),next:when(backup.next_run),last:when(backup.last_run),status:backup.running?'Выполняется':'Активна'});
       if (backup.monthly_enabled) rows.push({type:'Месячная копия .dt',base,schedule:'1-го числа каждого месяца, 02:00',next:when(backup.monthly_next_run),last:when(backup.last_run),status:backup.running?'Выполняется':'Активна'});
     });
-    if (update.enabled && update.base) {
+    if (update.enabled && (Array.isArray(update.bases) ? update.bases.length : update.base)) {
       const days=['в понедельник','во вторник','в среду','в четверг','в пятницу','в субботу','в воскресенье'];
-      rows.push({type:'Обновление .cf',base:update.base,schedule:(days[Number(update.weekday)]||'еженедельно')+' в '+(update.weekly_time||'03:00'),next:when(update.next_run),last:when(update.last_run),status:update.running?'Выполняется':'Активна'});
+      const updateBases = Array.isArray(update.bases) && update.bases.length ? update.bases : [update.base];
+      updateBases.forEach(base => rows.push({type:'Обновление .cf',base,schedule:(days[Number(update.weekday)]||'еженедельно')+' в '+(update.weekly_time||'03:00'),next:when(update.next_run),last:when(update.last_run),status:update.running?'Выполняется':'Активна'}));
     }
     count.textContent=rows.length+' '+(rows.length===1?'задача':rows.length<5?'задачи':'задач');
     if (!rows.length) { box.innerHTML='<div class="mut">Нет активных автоматизаций. Включите резервное копирование или обновление в настройках ниже.</div>'; return; }
