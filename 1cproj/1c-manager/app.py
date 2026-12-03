@@ -791,13 +791,48 @@ def stop_automation_request(body):
                 backup_schedule["last_result"] = "Ежемесячное резервное копирование выключено"
             save_backup_schedule()
             return {"ok": True, "running": backup_running}
+    if kind == "update_base":
+        base = body.get("base")
+        if not isinstance(base, str) or not NAME_RE.fullmatch(base):
+            raise ValueError("Не указана корректная база 1С")
+        with update_schedule_lock:
+            update_schedule["bases"] = [x for x in update_schedule.get("bases", []) if x != base]
+            update_schedule["base"] = update_schedule["bases"][0] if update_schedule["bases"] else ""
+            if not update_schedule["bases"]:
+                update_schedule["enabled"] = False
+                update_schedule["next_run"] = None
+            update_schedule["last_result"] = "Автоматизация обновления базы %s выключена" % base
+            save_update_schedule()
+        stopped = False
+        with update_runs_lock:
+            for item in update_runs.values():
+                if item.get("base") == base and item.get("status") not in ("Завершено", "Остановлено", "Ошибка"):
+                    item["cancel"].set()
+                    proc = item.get("process")
+                    if proc and proc.poll() is None:
+                        try: os.killpg(proc.pid, signal.SIGTERM)
+                        except Exception:
+                            try: proc.terminate()
+                            except Exception: pass
+                    stopped = True
+        return {"ok": True, "running": stopped, "base": base}
     if kind == "update":
         with update_schedule_lock:
             update_schedule["enabled"] = False
             update_schedule["next_run"] = None
             update_schedule["last_result"] = "Автоматическое обновление выключено"
             save_update_schedule()
-            return {"ok": True, "running": update_running}
+        with update_runs_lock:
+            for item in update_runs.values():
+                if item.get("status") not in ("Завершено", "Остановлено", "Ошибка"):
+                    item["cancel"].set()
+                    proc = item.get("process")
+                    if proc and proc.poll() is None:
+                        try: os.killpg(proc.pid, signal.SIGTERM)
+                        except Exception:
+                            try: proc.terminate()
+                            except Exception: pass
+        return {"ok": True, "running": update_running}
     raise ValueError("Неизвестный тип автоматизации")
 
 
@@ -1062,6 +1097,11 @@ def update_schedule_snapshot():
             for name, item in credentials.items() if isinstance(item, dict)
         }
         result["running"] = update_running
+        with update_runs_lock:
+            result["runs"] = [{"id": x["id"], "base": x["base"], "status": x["status"],
+                "result": x.get("result", ""), "started_at": x.get("started_at")}
+                for x in update_runs.values()
+                if x.get("status") not in ("Завершено", "Остановлено", "Ошибка")]
         return result
 
 def save_update_schedule_request(body):
@@ -1186,95 +1226,103 @@ def download_update_cf(public_url, base):
         raise
     return filename, dest
 
-def run_weekly_update():
-    global update_running
-    with update_schedule_lock:
-        settings = dict(update_schedule)
-    selected_bases = settings.get("bases") or ([settings.get("base")] if settings.get("base") else [])
-    selected_bases = list(dict.fromkeys(selected_bases))
-    if not selected_bases:
-        raise RuntimeError("В расписании не выбраны информационные базы")
-    if not cfg.get("docker"):
-        raise RuntimeError("Docker недоступен")
-    clusters = parse_rac(rac_call("cluster", "list"))
-    cluster = next((x.get("cluster") for x in clusters if x.get("cluster")), None)
-    if not cluster:
-        raise RuntimeError("Кластер 1С не найден")
-    available = parse_rac(rac_call("infobase", "summary", "list", "--cluster=" + cluster))
-    by_name = {(x.get("name") or x.get("Name")): x.get("infobase") for x in available}
-    missing = [name for name in selected_bases if not by_name.get(name)]
-    if missing:
-        raise RuntimeError("Не найдены информационные базы: " + ", ".join(missing))
-    sessions = parse_rac(rac_call("session", "list", "--cluster=" + cluster))
-    blocked = []
-    for name in selected_bases:
-        active = [x for x in sessions if x.get("infobase") == by_name[name]]
-        if active and not settings.get("terminate_users"):
-            blocked.append("%s (%d)" % (name, len(active)))
-    if blocked:
-        raise RuntimeError("Обновление всех выбранных баз отменено: есть активные сеансы — %s. Включите опцию «Выкидывать пользователей при обновлении» или отключите пользователей вручную." % ", ".join(blocked))
+update_runs_lock = threading.Lock()
+update_runs = {}
 
-    results = []
-    for base in selected_bases:
-        lock_info = None
-        try:
-            current_sessions = parse_rac(rac_call("session", "list", "--cluster=" + cluster))
-            active_now = [x for x in current_sessions if x.get("infobase") == by_name[base]]
-            if active_now and not settings.get("terminate_users"):
-                raise RuntimeError("обнаружены активные сеансы (%d); база пропущена" % len(active_now))
-            credential = (settings.get("credentials") or {}).get(base, {})
-            if not isinstance(credential, dict):
-                credential = {}
-            if settings.get("terminate_users"):
-                lock_info = lock_infobase_for_backup(base, {
-                    "username": credential.get("username", ""),
-                    "password": credential.get("password", "")
-                }, keep_sessions_denied=True)
-            filename, path = download_update_cf(settings["yandex_url"], base)
-            command = ["bash", os.path.join(cfg["server_dir"], "import.sh"), base, filename, "cf",
-                       credential.get("username", ""), credential.get("password", ""), "",
-                       credential.get("db_password", ""), "", "", ""]
-            env = os.environ.copy()
-            env["DOCKER"] = " ".join(cfg["docker"])
-            result = subprocess.run(command, cwd=cfg["server_dir"], env=env, capture_output=True,
-                                    text=True, errors="replace", timeout=6*3600)
-            if result.stdout:
-                print("[%s] %s" % (base, result.stdout[-12000:]), flush=True)
-            if result.stderr:
-                print("[%s] %s" % (base, result.stderr[-6000:]), flush=True)
-            if result.returncode:
-                raise RuntimeError("скрипт завершился с кодом %d: %s" %
-                                   (result.returncode, (result.stderr or result.stdout)[-1500:]))
-            results.append("✓ %s — успешно" % base)
-        except Exception as e:
-            results.append("✗ %s — %s" % (base, e))
-        finally:
-            if lock_info:
+def run_weekly_update_base(base, settings, run_id):
+    global update_running
+    run = update_runs[run_id]
+    lock_info = None
+    try:
+        if run["cancel"].is_set(): raise RuntimeError("Остановлено пользователем")
+        if not cfg.get("docker"): raise RuntimeError("Docker недоступен")
+        run["status"] = "Подготовка"
+        clusters = parse_rac(rac_call("cluster", "list"))
+        cluster = next((x.get("cluster") for x in clusters if x.get("cluster")), None)
+        if not cluster: raise RuntimeError("Кластер 1С не найден")
+        available = parse_rac(rac_call("infobase", "summary", "list", "--cluster=" + cluster))
+        by_name = {(x.get("name") or x.get("Name")): x.get("infobase") for x in available}
+        if not by_name.get(base): raise RuntimeError("Информационная база не найдена")
+        sessions = parse_rac(rac_call("session", "list", "--cluster=" + cluster))
+        active = [x for x in sessions if x.get("infobase") == by_name[base]]
+        if active and not settings.get("terminate_users"):
+            raise RuntimeError("обнаружены активные сеансы (%d)" % len(active))
+        credential = (settings.get("credentials") or {}).get(base, {})
+        if not isinstance(credential, dict): credential = {}
+        if settings.get("terminate_users"):
+            lock_info = lock_infobase_for_backup(base, {"username": credential.get("username", ""),
+                "password": credential.get("password", "")}, keep_sessions_denied=True)
+        if run["cancel"].is_set(): raise RuntimeError("Остановлено пользователем")
+        run["status"] = "Скачивание .cf"
+        filename, path = download_update_cf(settings["yandex_url"], base)
+        if run["cancel"].is_set(): raise RuntimeError("Остановлено пользователем")
+        command = ["bash", os.path.join(cfg["server_dir"], "import.sh"), base, filename, "cf",
+                   credential.get("username", ""), credential.get("password", ""), "",
+                   credential.get("db_password", ""), "", "", ""]
+        env = os.environ.copy()
+        env["DOCKER"] = " ".join(cfg["docker"])
+        run["status"] = "Обновление"
+        proc = subprocess.Popen(command, cwd=cfg["server_dir"], env=env, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=True)
+        run["process"] = proc
+        while proc.poll() is None:
+            if run["cancel"].wait(1):
                 try:
-                    unlock_infobase_after_backup(base, lock_info)
-                except Exception as unlock_error:
-                    results.append("⚠ %s — не удалось восстановить разрешения базы: %s" % (base, unlock_error))
-    succeeded = sum(1 for item in results if item.startswith("✓"))
-    return "Обновление завершено: %d из %d. " % (succeeded, len(selected_bases)) + "; ".join(results)
+                    os.killpg(proc.pid, signal.SIGTERM)
+                    proc.wait(timeout=10)
+                except Exception:
+                    try: os.killpg(proc.pid, signal.SIGKILL)
+                    except Exception: proc.kill()
+                    proc.wait()
+                raise RuntimeError("Остановлено пользователем")
+        stdout, stderr = proc.communicate()
+        if stdout: print("[%s] %s" % (base, stdout[-12000:]), flush=True)
+        if stderr: print("[%s] %s" % (base, stderr[-6000:]), flush=True)
+        if proc.returncode:
+            raise RuntimeError("скрипт завершился с кодом %d: %s" % (proc.returncode, (stderr or stdout)[-1500:]))
+        run["result"] = "Обновление успешно завершено"
+        run["status"] = "Завершено"
+    except Exception as e:
+        run["result"] = str(e)
+        run["status"] = "Остановлено" if run["cancel"].is_set() else "Ошибка"
+    finally:
+        run["process"] = None
+        if lock_info:
+            try: unlock_infobase_after_backup(base, lock_info)
+            except Exception as e:
+                run["result"] = (run.get("result") or "") + "; НЕ УДАЛОСЬ СНЯТЬ БЛОКИРОВКУ: " + str(e)
+                run["status"] = "Ошибка"
+        with update_schedule_lock:
+            update_schedule["last_run"] = time.time()
+            update_schedule["last_result"] = "%s: %s" % (base, run.get("result", run["status"]))
+            save_update_schedule()
+        run["finished_at"] = time.time()
+        with update_runs_lock:
+            update_running = any(x.get("status") not in ("Завершено", "Остановлено", "Ошибка") for x in update_runs.values())
 
 def automatic_update_loop():
     global update_running
     while True:
-        time.sleep(10)
+        time.sleep(5)
         with update_schedule_lock:
             due = bool(update_schedule.get("enabled") and update_schedule.get("next_run") and time.time() >= update_schedule["next_run"])
             if not due or update_running or backup_running: continue
-            update_running = True
-            update_schedule["next_run"] = next_weekly_update(update_schedule["weekday"],update_schedule["weekly_time"])
+            settings = dict(update_schedule)
+            bases = list(dict.fromkeys(settings.get("bases") or ([settings.get("base")] if settings.get("base") else [])))
+            update_schedule["next_run"] = next_weekly_update(update_schedule["weekday"], update_schedule["weekly_time"])
             save_update_schedule()
-        try: summary = run_weekly_update()
-        except Exception as e: summary = "Ошибка автоматического обновления: " + str(e)
-        finally:
-            with update_schedule_lock:
-                update_schedule["last_run"] = time.time()
-                update_schedule["last_result"] = summary if "summary" in locals() else "Ошибка автоматического обновления"
-                update_running = False
-                save_update_schedule()
+        started = []
+        with update_runs_lock:
+            for base in bases:
+                run_id = secrets.token_urlsafe(12)
+                update_runs[run_id] = {"id": run_id, "base": base, "status": "Ожидает запуска",
+                    "result": "", "started_at": time.time(), "finished_at": None,
+                    "process": None, "cancel": threading.Event()}
+                started.append((base, run_id))
+            update_running = bool(started)
+        for base, run_id in started:
+            threading.Thread(target=run_weekly_update_base, args=(base, settings, run_id),
+                daemon=True, name="update-" + base).start()
 
 def automatic_backup_loop():
     global backup_running
