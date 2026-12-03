@@ -94,16 +94,13 @@ fi
 if [[ "$NEW_BASE_ONLY" == "new" && "$DB_USER" != "$PG_ADMIN_USER" ]]; then
   [[ -n "$DB_PASS" ]] || die "для отдельного пользователя PostgreSQL нужен пароль"
   log "Подготавливаю пользователя PostgreSQL '$DB_USER' с правом CREATEDB."
-  ROLE_SQL="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql \
-    -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -v role="$DB_USER" -v pwd="$DB_PASS" -Atc \
-    "SELECT format('CREATE ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role')")"
-  if [[ -n "$ROLE_SQL" ]]; then
-    compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -c "$ROLE_SQL"
-  fi
-  ROLE_SQL="$(compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql \
-    -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -v role="$DB_USER" -v pwd="$DB_PASS" -Atc \
-    "SELECT format('ALTER ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd')")"
-  compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 -c "$ROLE_SQL"
+  compose exec -T postgres runuser -u postgres -- /usr/local/pgbin/psql \
+    -U "$PG_ADMIN_USER" -d postgres -v ON_ERROR_STOP=1 \
+    -v role="$DB_USER" -v pwd="$DB_PASS" <<'PGSQL'
+SELECT format('CREATE ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role') \\gexec
+SELECT format('ALTER ROLE %I WITH LOGIN CREATEDB PASSWORD %L', :'role', :'pwd') \\gexec
+PGSQL
 fi
 
 if [[ "$KIND" == cf ]]; then
