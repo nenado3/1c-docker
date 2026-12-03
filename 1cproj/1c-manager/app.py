@@ -997,6 +997,17 @@ def load_update_schedule():
                 if isinstance(name, str) and NAME_RE.fullmatch(name.strip())
             ))
             update_schedule["base"] = update_schedule["bases"][0] if update_schedule["bases"] else ""
+            saved_credentials = update_schedule.get("credentials")
+            if not isinstance(saved_credentials, dict):
+                saved_credentials = {}
+            legacy = {
+                "username": str(update_schedule.get("username", "")),
+                "password": str(update_schedule.get("password", "")),
+                "db_password": str(update_schedule.get("db_password", ""))
+            }
+            for name in update_schedule["bases"]:
+                saved_credentials.setdefault(name, dict(legacy))
+            update_schedule["credentials"] = saved_credentials
             if not isinstance(update_schedule.get("weekday"), int) or not 0 <= update_schedule["weekday"] <= 6:
                 update_schedule["weekday"] = 6
             if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", str(update_schedule.get("weekly_time", ""))):
@@ -1009,8 +1020,18 @@ def load_update_schedule():
 def update_schedule_snapshot():
     with update_schedule_lock:
         result = dict(update_schedule)
-        result["password_set"] = bool(result.pop("password", ""))
-        result["db_password_set"] = bool(result.pop("db_password", ""))
+        credentials = result.pop("credentials", {})
+        result.pop("password", None)
+        result.pop("db_password", None)
+        result.pop("username", None)
+        result["credential_status"] = {
+            name: {
+                "username": bool((item or {}).get("username")),
+                "password_set": bool((item or {}).get("password")),
+                "db_password_set": bool((item or {}).get("db_password"))
+            }
+            for name, item in credentials.items() if isinstance(item, dict)
+        }
         result["running"] = update_running
         return result
 
@@ -1027,38 +1048,75 @@ def save_update_schedule_request(body):
     ))
     base = selected_bases[0] if selected_bases else ""
     url = str(body.get("yandex_url", "")).strip()
-    username = str(body.get("username", "")).strip()
-    password = body.get("password", "")
-    db_password = body.get("db_password", "")
+    raw_credentials = body.get("credentials", {})
+    if not isinstance(raw_credentials, dict):
+        raise ValueError("Некорректные учётные данные информационных баз")
     terminate_users = body.get("terminate_users") is True
     weekday = body.get("weekday", 6)
     clock_time = body.get("weekly_time", "03:00")
-    if enabled and not selected_bases: raise ValueError("Выберите хотя бы одну информационную базу 1С")
+    if enabled and not selected_bases:
+        raise ValueError("Выберите хотя бы одну информационную базу 1С")
     if enabled:
         parsed = urlparse(url)
         if parsed.scheme != "https" or (parsed.hostname or "").lower() not in {"disk.yandex.ru","yadi.sk","disk.yandex.com","disk.yandex.kz","disk.yandex.com.tr"} or not parsed.path.startswith(("/d/","/i/")) or parsed.username or parsed.password:
             raise ValueError("Укажите публичную HTTPS-ссылку на файл .cf в Яндекс Диске")
-        if not username or not password and not update_schedule.get("password"):
-            raise ValueError("Укажите пользователя и пароль администратора 1С")
-        if not db_password and not update_schedule.get("db_password"):
-            raise ValueError("Укажите пароль пользователя PostgreSQL, подключённого к выбранной базе")
-    try: weekday = int(weekday)
-    except (TypeError, ValueError): raise ValueError("Некорректный день недели")
-    if weekday < 0 or weekday > 6: raise ValueError("Некорректный день недели")
+    try:
+        weekday = int(weekday)
+    except (TypeError, ValueError):
+        raise ValueError("Некорректный день недели")
+    if weekday < 0 or weekday > 6:
+        raise ValueError("Некорректный день недели")
     if not isinstance(clock_time, str) or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", clock_time):
         raise ValueError("Укажите время в формате ЧЧ:ММ")
-    if (not isinstance(password, str) or len(password) > 1024 or
-            not isinstance(db_password, str) or len(db_password) > 1024 or len(username) > 256):
-        raise ValueError("Слишком длинные учётные данные")
+
     with update_schedule_lock:
-        old = update_schedule.get("password", "")
-        old_db = update_schedule.get("db_password", "")
-        update_schedule.update({"enabled":enabled, "base":base, "bases":selected_bases,
-            "terminate_users":terminate_users, "yandex_url":url,
-            "weekday":weekday, "weekly_time":clock_time, "username":username,
-            "password":password or old, "db_password":db_password or old_db,
-            "next_run":next_weekly_update(weekday, clock_time) if enabled else None,
-            "last_result":"Еженедельное расписание сохранено" if enabled else "Автоматическое обновление выключено"})
+        old_credentials = update_schedule.get("credentials")
+        if not isinstance(old_credentials, dict):
+            old_credentials = {}
+        # Старые расписания с общими реквизитами автоматически переносятся на выбранные базы.
+        legacy = {
+            "username": str(update_schedule.get("username", "")),
+            "password": str(update_schedule.get("password", "")),
+            "db_password": str(update_schedule.get("db_password", ""))
+        }
+        credentials = {name: dict(value) for name, value in old_credentials.items()
+                       if isinstance(name, str) and isinstance(value, dict)}
+        for name in selected_bases:
+            previous = credentials.get(name, {})
+            supplied = raw_credentials.get(name, {})
+            if not isinstance(supplied, dict):
+                raise ValueError("Некорректные учётные данные базы " + name)
+            username = supplied.get("username", previous.get("username", legacy["username"]))
+            password = supplied.get("password", "")
+            db_password = supplied.get("db_password", "")
+            if not isinstance(username, str) or not isinstance(password, str) or not isinstance(db_password, str):
+                raise ValueError("Некорректные учётные данные базы " + name)
+            username = username.strip()
+            if len(username) > 256 or len(password) > 1024 or len(db_password) > 1024:
+                raise ValueError("Слишком длинные учётные данные базы " + name)
+            credentials[name] = {
+                "username": username or previous.get("username") or legacy["username"],
+                "password": password or previous.get("password") or legacy["password"],
+                "db_password": db_password or previous.get("db_password") or legacy["db_password"]
+            }
+        if enabled:
+            for name in selected_bases:
+                item = credentials.get(name, {})
+                if not item.get("username") or not item.get("password"):
+                    raise ValueError("Для базы %s укажите пользователя и пароль 1С" % name)
+                if not item.get("db_password"):
+                    raise ValueError("Для базы %s укажите пароль PostgreSQL" % name)
+        update_schedule.update({
+            "enabled": enabled, "base": base, "bases": selected_bases,
+            "credentials": credentials, "terminate_users": terminate_users,
+            "yandex_url": url, "weekday": weekday, "weekly_time": clock_time,
+            "next_run": next_weekly_update(weekday, clock_time) if enabled else None,
+            "last_result": "Еженедельное расписание сохранено" if enabled else "Автоматическое обновление выключено"
+        })
+        # Старые общие поля больше не используются после миграции.
+        update_schedule.pop("username", None)
+        update_schedule.pop("password", None)
+        update_schedule.pop("db_password", None)
         save_update_schedule()
     return update_schedule_snapshot()
 
@@ -1135,15 +1193,18 @@ def run_weekly_update():
             active_now = [x for x in current_sessions if x.get("infobase") == by_name[base]]
             if active_now and not settings.get("terminate_users"):
                 raise RuntimeError("обнаружены активные сеансы (%d); база пропущена" % len(active_now))
+            credential = (settings.get("credentials") or {}).get(base, {})
+            if not isinstance(credential, dict):
+                credential = {}
             if settings.get("terminate_users"):
                 lock_info = lock_infobase_for_backup(base, {
-                    "username": settings.get("username", ""),
-                    "password": settings.get("password", "")
+                    "username": credential.get("username", ""),
+                    "password": credential.get("password", "")
                 }, keep_sessions_denied=True)
             filename, path = download_update_cf(settings["yandex_url"], base)
             command = ["bash", os.path.join(cfg["server_dir"], "import.sh"), base, filename, "cf",
-                       settings.get("username", ""), settings.get("password", ""), "",
-                       settings.get("db_password", ""), "", "", ""]
+                       credential.get("username", ""), credential.get("password", ""), "",
+                       credential.get("db_password", ""), "", "", ""]
             env = os.environ.copy()
             env["DOCKER"] = " ".join(cfg["docker"])
             result = subprocess.run(command, cwd=cfg["server_dir"], env=env, capture_output=True,
