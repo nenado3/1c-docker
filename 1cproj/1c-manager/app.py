@@ -769,6 +769,11 @@ def backup_schedule_snapshot():
             for name, item in credentials.items() if isinstance(item, dict)
         }
         result["running"] = backup_running
+        with backup_runs_lock:
+            result["runs"] = [{"id": x["id"], "base": x["base"], "kind": x["kind"],
+                "status": x["status"], "result": x.get("result", "")}
+                for x in backup_runs.values()
+                if x.get("status") not in ("Завершено", "Остановлено", "Ошибка")]
         return result
 
 
@@ -1328,80 +1333,132 @@ def automatic_update_loop():
             threading.Thread(target=run_weekly_update_base, args=(base, settings, run_id),
                 daemon=True, name="update-" + base).start()
 
+backup_runs_lock = threading.Lock()
+backup_runs = {}
+
+def run_backup_base(base, monthly_run, maximum, run_id):
+    global backup_running
+    run = backup_runs[run_id]
+    lock_info = None
+    try:
+        if run["cancel"].is_set(): raise RuntimeError("Остановлено пользователем")
+        run["status"] = "Подготовка"
+        backup_env = os.environ.copy()
+        backup_env["DOCKER"] = " ".join(cfg["docker"])
+        with backup_schedule_lock:
+            credential = dict((backup_schedule.get("credentials") or {}).get(base, {}))
+        lock_info = lock_infobase_for_backup(base, credential)
+        if run["cancel"].is_set(): raise RuntimeError("Остановлено пользователем")
+        command = ["bash", os.path.join(cfg["server_dir"], "backup.sh"), base,
+                   credential.get("username", ""), credential.get("password", "")]
+        run["status"] = "Выгрузка .dt"
+        with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as stdout_file, tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as stderr_file:
+            proc = subprocess.Popen(command, cwd=cfg["server_dir"], env=backup_env, stdout=stdout_file,
+                stderr=stderr_file, text=True, errors="replace", start_new_session=True)
+            run["process"] = proc
+            while proc.poll() is None:
+                if run["cancel"].wait(1):
+                    try:
+                        os.killpg(proc.pid, signal.SIGTERM)
+                        proc.wait(timeout=10)
+                    except Exception:
+                        try: os.killpg(proc.pid, signal.SIGKILL)
+                        except Exception: proc.kill()
+                        proc.wait()
+                    raise RuntimeError("Остановлено пользователем")
+            stdout_file.seek(0)
+            stderr_file.seek(0)
+            stdout, stderr = stdout_file.read(), stderr_file.read()
+        if stdout: print("[%s] %s" % (base, stdout[-12000:]), flush=True)
+        if stderr: print("[%s] %s" % (base, stderr[-6000:]), flush=True)
+        if proc.returncode:
+            raise RuntimeError("backup.sh завершился с кодом %d: %s" % (proc.returncode, (stderr or stdout)[-1500:]))
+        if run["cancel"].is_set(): raise RuntimeError("Остановлено пользователем")
+        if monthly_run:
+            monthly_path = move_to_monthly(base)
+            run["result"] = "Месячная копия сохранена: " + monthly_path
+        else:
+            prune_regular_backups(base, maximum)
+            run["result"] = "Резервная копия успешно создана"
+        run["status"] = "Завершено"
+    except Exception as e:
+        run["result"] = str(e)
+        run["status"] = "Остановлено" if run["cancel"].is_set() else "Ошибка"
+    finally:
+        run["process"] = None
+        if lock_info:
+            try: unlock_infobase_after_backup(base, lock_info)
+            except Exception as e:
+                run["result"] = (run.get("result") or "") + "; НЕ УДАЛОСЬ СНЯТЬ БЛОКИРОВКУ: " + str(e)
+                run["status"] = "Ошибка"
+        with backup_schedule_lock:
+            backup_schedule["last_run"] = time.time()
+            backup_schedule["last_result"] = "%s (%s): %s" % (base, "месячная" if monthly_run else "ежедневная",
+                run.get("result", run["status"]))
+            save_backup_schedule()
+        with backup_runs_lock:
+            backup_running = any(x.get("status") not in ("Завершено", "Остановлено", "Ошибка") for x in backup_runs.values())
+
 def automatic_backup_loop():
     global backup_running
     while True:
-        time.sleep(15)
+        time.sleep(10)
         now = time.time()
         with backup_schedule_lock:
             daily_due = bool(backup_schedule.get("enabled") and backup_schedule.get("next_run")
                              and now >= backup_schedule["next_run"])
             monthly_due = bool(backup_schedule.get("monthly_enabled") and backup_schedule.get("monthly_next_run")
                                and now >= backup_schedule["monthly_next_run"])
-            if (not daily_due and not monthly_due) or backup_running or update_running:
+            if (not daily_due and not monthly_due) or update_running:
                 continue
-            backup_running = True
             monthly_run = monthly_due
             if daily_due:
                 backup_schedule["next_run"] = next_daily_backup(backup_schedule.get("daily_time", "02:00"))
             if monthly_due:
                 backup_schedule["monthly_next_run"] = next_monthly_backup()
             maximum = int(backup_schedule.get("max_backups", 10))
+            requested_bases = list(backup_schedule.get("selected_bases") or [])
+            disabled_key = "disabled_monthly_bases" if monthly_run else "disabled_daily_bases"
+            disabled = set(backup_schedule.get(disabled_key) or [])
             save_backup_schedule()
-        result_lines = []
+        if not cfg.get("docker"):
+            with backup_schedule_lock:
+                backup_schedule["last_result"] = "Ошибка автоматического бэкапа: Docker недоступен"
+                save_backup_schedule()
+            continue
+        command = cfg["docker"] + ["exec", "onec-server", "bash", "-lc", RAC["infobases"]]
         try:
-            if not cfg.get("docker"):
-                raise RuntimeError("Docker недоступен")
-            command = cfg["docker"] + ["exec", "onec-server", "bash", "-lc", RAC["infobases"]]
             result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=60)
             if result.returncode:
                 raise RuntimeError((result.stderr or result.stdout).strip() or "не удалось получить список баз 1С")
-            available = []
-            for item in parse_rac(result.stdout):
-                name = item.get("name") or item.get("Name")
-                if name and NAME_RE.fullmatch(name):
-                    available.append(name)
-            with backup_schedule_lock:
-                requested_bases = list(backup_schedule.get("selected_bases") or [])
-            bases = [name for name in requested_bases if name in available]
-            if not bases:
-                raise RuntimeError("Не выбраны доступные базы для резервного копирования")
-            for name in bases:
-                backup_env = os.environ.copy()
-                backup_env["DOCKER"] = " ".join(cfg["docker"])
-                with backup_schedule_lock:
-                    credential = (backup_schedule.get("credentials") or {}).get(name, {})
-                lock_info = lock_infobase_for_backup(name, credential)
-                proc = None
-                try:
-                    proc = subprocess.run(["bash", os.path.join(cfg["server_dir"], "backup.sh"), name,
-                                           credential.get("username", ""), credential.get("password", "")],
-                                          cwd=cfg["server_dir"], env=backup_env, capture_output=True, text=True,
-                                          errors="replace", timeout=6 * 3600)
-                    result_lines.append("[%s] %s" % (name, "OK" if proc.returncode == 0 else "ОШИБКА"))
-                    if proc.stdout:
-                        result_lines.append(proc.stdout[-5000:])
-                    if proc.stderr:
-                        result_lines.append(proc.stderr[-2000:])
-                    if proc.returncode:
-                        raise RuntimeError("Ошибка резервного копирования базы %s" % name)
-                finally:
-                    unlock_infobase_after_backup(name, lock_info)
-                if monthly_run:
-                    monthly_path = move_to_monthly(name)
-                    result_lines.append("[%s] Месячная копия сохранена: %s" % (name, monthly_path))
-                else:
-                    prune_regular_backups(name, maximum)
-            summary = ("Ежемесячная копия создана: " if monthly_run else "Успешно: ") + ", ".join(bases)
+            available = {item.get("name") or item.get("Name") for item in parse_rac(result.stdout)}
+            bases = [name for name in requested_bases if name in available and name not in disabled]
         except Exception as e:
-            summary = "Ошибка автоматического бэкапа: " + str(e)
-        finally:
             with backup_schedule_lock:
-                backup_schedule["last_run"] = time.time()
-                backup_schedule["last_result"] = summary
-                backup_running = False
+                backup_schedule["last_result"] = "Ошибка автоматического бэкапа: " + str(e)
                 save_backup_schedule()
-        print("\\n".join(result_lines[-30:]), flush=True)
+            continue
+        if not bases:
+            with backup_schedule_lock:
+                backup_schedule["last_result"] = "Нет выбранных доступных баз для резервного копирования"
+                save_backup_schedule()
+            continue
+        started = []
+        with backup_runs_lock:
+            active_pairs = {(x["base"], x["kind"]) for x in backup_runs.values()
+                if x.get("status") not in ("Завершено", "Остановлено", "Ошибка")}
+            kind = "monthly" if monthly_run else "daily"
+            for base in bases:
+                if (base, kind) in active_pairs: continue
+                run_id = secrets.token_urlsafe(12)
+                backup_runs[run_id] = {"id": run_id, "base": base, "kind": kind,
+                    "status": "Ожидает запуска", "result": "", "started_at": time.time(),
+                    "process": None, "cancel": threading.Event()}
+                started.append((base, run_id))
+            backup_running = any(x.get("status") not in ("Завершено", "Остановлено", "Ошибка") for x in backup_runs.values())
+        for base, run_id in started:
+            threading.Thread(target=run_backup_base, args=(base, monthly_run, maximum, run_id),
+                daemon=True, name="backup-" + base).start()
 
 def api_get(path, q):
     if path == "/api/settings":
