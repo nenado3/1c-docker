@@ -1124,6 +1124,10 @@ def run_weekly_update():
     results = []
     for base in selected_bases:
         try:
+            current_sessions = parse_rac(rac_call("session", "list", "--cluster=" + cluster))
+            active_now = [x for x in current_sessions if x.get("infobase") == by_name[base]]
+            if active_now:
+                raise RuntimeError("обнаружены активные сеансы (%d); база пропущена" % len(active_now))
             filename, path = download_update_cf(settings["yandex_url"], base)
             command = ["bash", os.path.join(cfg["server_dir"], "import.sh"), base, filename, "cf",
                        settings.get("username", ""), settings.get("password", ""), "",
