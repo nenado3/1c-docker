@@ -953,7 +953,7 @@ def unlock_infobase_after_backup(base_name, lock_info):
 
 # ---------------- еженедельное автоматическое обновление .cf ----------------
 update_schedule_lock = threading.Lock()
-update_schedule = {"enabled": False, "base": "", "yandex_url": "", "weekday": 6,
+update_schedule = {"enabled": False, "base": "", "bases": [], "yandex_url": "", "weekday": 6,
                    "weekly_time": "03:00", "username": "", "password": "", "db_password": "",
                    "next_run": None, "last_run": None, "last_result": "Расписание не настроено"}
 update_schedule_path = None
