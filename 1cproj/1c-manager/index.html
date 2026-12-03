@@ -528,7 +528,7 @@ input[type="checkbox"],input[type="radio"]{
         <h3 style="margin:0">Активные автоматизации</h3>
         <span id="automationCount" class="badge">Загрузка…</span>
       </div>
-      <div id="automationList" aria-live="polite"><div class="mut">Загружаю расписания…</div></div>
+      <div id="automationList" aria-live="polite" style="margin-top:24px"><div class="mut">Загружаю расписания…</div></div>
     </div>
     <div class="weekly-update-launch" style="margin-top:16px">
       <button class="b sec" id="openWeeklyUpdate" type="button">↻ Автоматическое обновление базы 1С</button>
@@ -614,10 +614,14 @@ input[type="checkbox"],input[type="radio"]{
   </section>
 
   <section id="t-build">
-    <h2>Текущая сборка</h2>
-    <div class="settings-status" id="buildCurrentStatus" aria-live="polite">Загрузка информации о сборке…</div>
-    <div id="buildCurrentInfo" class="settings-layout"></div>
-    <div class="row" style="margin:10px 0 20px"><button class="b sec" id="buildInfoRefresh">↻ Обновить информацию</button></div>
+    <details class="settings-card" style="margin-bottom:20px">
+      <summary style="cursor:pointer;padding:14px 16px;font-weight:650;list-style:none">Текущая сборка <span class="mut" style="font-size:12px;font-weight:400;margin-left:8px">нажмите, чтобы развернуть</span></summary>
+      <div style="padding:0 16px 16px">
+        <div class="settings-status" id="buildCurrentStatus" aria-live="polite">Загрузка информации о сборке…</div>
+        <div id="buildCurrentInfo" class="settings-layout"></div>
+        <div class="row" style="margin:10px 0 4px"><button class="b sec" id="buildInfoRefresh">↻ Обновить информацию</button></div>
+      </div>
+    </details>
     <p class="mut">Сборка образов из .deb / .run. Ход выполнения виден в консоли внизу.</p>
     <div class="row">
       <button class="b" data-act="build-server">Собрать образы сервера (postgres + 1С)</button>
