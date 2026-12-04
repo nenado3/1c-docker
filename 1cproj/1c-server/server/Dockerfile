@@ -14,7 +14,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     APACHE_RUN_GROUP=grp1cv8
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        locales ca-certificates fontconfig apache2 openssl \
+        locales ca-certificates fontconfig apache2 openssl iproute2 \
         libfreetype6 libglib2.0-0t64 libgsf-1-114 \
         unixodbc imagemagick \
         libxslt1.1 libcups2t64 libkrb5-3 libsecret-1-0 \
