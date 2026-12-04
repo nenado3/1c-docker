@@ -31,12 +31,52 @@ RAC = {
 
 # ---------------- docker ----------------
 def detect_docker():
+    """Принимает только Docker Engine с работающим Compose V2; Podman API отвергается."""
+    errors = []
     for cmd in (["docker"], ["sudo", "-n", "docker"]):
         try:
-            if subprocess.run(cmd + ["info"], capture_output=True, timeout=20).returncode == 0:
-                return cmd
-        except Exception:
-            pass
+            info = subprocess.run(cmd + ["info"], capture_output=True, text=True,
+                                  errors="replace", timeout=20)
+            if info.returncode:
+                errors.append(info.stderr.strip() or "Docker daemon недоступен")
+                continue
+            version = subprocess.run(
+                cmd + ["version", "--format", "{{json .Server.Components}}"],
+                capture_output=True, text=True, errors="replace", timeout=15)
+            server_info = (info.stdout + "\\n" + info.stderr + "\\n" +
+                           version.stdout + "\\n" + version.stderr).lower()
+            if "podman" in server_info or "libpod" in server_info:
+                errors.append("обнаружен Podman или Podman compatibility API")
+                continue
+            if version.returncode == 0 and version.stdout.strip():
+                try:
+                    components = json.loads(version.stdout)
+                    if any("podman" in str(item.get("Name", "")).lower()
+                           for item in components if isinstance(item, dict)):
+                        errors.append("сервер отвечает как Podman Engine")
+                        continue
+                except (ValueError, TypeError):
+                    errors.append("не удалось проверить идентификатор Docker Engine")
+                    continue
+            else:
+                errors.append("Docker Engine не предоставил сведения о компонентах сервера")
+                continue
+            compose = subprocess.run(cmd + ["compose", "version", "--short"],
+                                     capture_output=True, text=True,
+                                     errors="replace", timeout=15)
+            if compose.returncode:
+                errors.append("не найден Docker Compose V2: " +
+                              (compose.stderr.strip() or compose.stdout.strip()))
+                continue
+            match = re.search(r"(?:^|\\D)(\\d+)\\.", compose.stdout.strip())
+            if not match or int(match.group(1)) < 2:
+                errors.append("требуется Docker Compose V2 или новее")
+                continue
+            return cmd
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            errors.append(str(exc))
+    if errors:
+        print("Проверка Docker: " + "; ".join(errors), file=sys.stderr)
     return None
 
 
