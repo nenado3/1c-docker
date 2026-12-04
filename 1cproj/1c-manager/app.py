@@ -51,9 +51,13 @@ def detect_docker():
             if version.returncode == 0 and version.stdout.strip():
                 try:
                     components = json.loads(version.stdout)
-                    if any("podman" in str(item.get("Name", "")).lower()
-                           for item in components if isinstance(item, dict)):
+                    names = [str(item.get("Name", "")).strip().lower()
+                             for item in components if isinstance(item, dict)]
+                    if any("podman" in name or "libpod" in name for name in names):
                         errors.append("сервер отвечает как Podman Engine")
+                        continue
+                    if "engine" not in names:
+                        errors.append("сервер не идентифицирован как Docker Engine")
                         continue
                 except (ValueError, TypeError):
                     errors.append("не удалось проверить идентификатор Docker Engine")
