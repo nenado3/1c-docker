@@ -531,6 +531,23 @@ pre,code,.mono{border-radius:6px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
+
+/* Native dropdown menus must follow the active theme as well. */
+html[data-theme="dark"] select,
+html[data-theme="dark"] select option,
+html[data-theme="dark"] select optgroup{
+  color-scheme:dark;
+  background-color:var(--surface);
+  color:var(--fg);
+}
+html[data-theme="light"] select,
+html[data-theme="light"] select option,
+html[data-theme="light"] select optgroup{
+  color-scheme:light;
+  background-color:var(--surface);
+  color:var(--fg);
+}
+
 </style>
 </head>
 <body>
