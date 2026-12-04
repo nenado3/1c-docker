@@ -41,7 +41,7 @@ mkdir -p licenses "$BACKUP_DIR" && chmod 1777 licenses && chmod 777 "$BACKUP_DIR
 fi
 if [[ -z "$docker_error" ]]; then
     COMPOSE_VERSION=$("${DOCKER_CMD[@]}" compose version --short 2>/dev/null || true)
-    if [[ ! "$COMPOSE_VERSION" =~ ^v?2\\.[0-9]+ ]]; then
+    if [[ ! "$COMPOSE_VERSION" =~ ^v?2\.[0-9]+ ]]; then
         docker_error="требуется Docker Compose V2; найдено: ${COMPOSE_VERSION:-не установлен}"
     fi
 fi
