@@ -43,7 +43,7 @@ def detect_docker():
             version = subprocess.run(
                 cmd + ["version", "--format", "{{json .Server.Components}}"],
                 capture_output=True, text=True, errors="replace", timeout=15)
-            server_info = (info.stdout + "\\n" + info.stderr + "\\n" +
+            server_info = (info.stdout + "\n" + info.stderr + "\n" +
                            version.stdout + "\\n" + version.stderr).lower()
             if "podman" in server_info or "libpod" in server_info:
                 errors.append("обнаружен Podman или Podman compatibility API")
@@ -72,7 +72,7 @@ def detect_docker():
                 errors.append("не найден Docker Compose V2: " +
                               (compose.stderr.strip() or compose.stdout.strip()))
                 continue
-            match = re.search(r"(?:^|\\D)(\\d+)\\.", compose.stdout.strip())
+            match = re.search(r"(?:^|\D)(\d+)\.", compose.stdout.strip())
             if not match or int(match.group(1)) < 2:
                 errors.append("требуется Docker Compose V2 или новее")
                 continue
