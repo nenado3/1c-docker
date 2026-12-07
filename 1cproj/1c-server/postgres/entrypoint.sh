@@ -5,6 +5,7 @@ PGBIN=/usr/local/pgbin
 PGDATA="${PGDATA:-/var/lib/postgresql/data}"
 PASSWORD="${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}"
 PGUSER_NAME="${POSTGRES_USER:-postgres}"
+POSTGRES_ALLOWED_CIDR="${POSTGRES_ALLOWED_CIDR:-172.18.0.0/16}"
 
 mkdir -p "$PGDATA"
 chown postgres:postgres "$PGDATA"
@@ -35,7 +36,7 @@ if [ ! -s "$PGDATA/PG_VERSION" ]; then
         echo "escape_string_warning = off"
     } >> "$PGDATA/postgresql.conf"
 
-    echo "host all all 0.0.0.0/0 md5" >> "$PGDATA/pg_hba.conf"
+    echo "host all all $POSTGRES_ALLOWED_CIDR md5" >> "$PGDATA/pg_hba.conf"
 fi
 
 exec runuser -u postgres -- "$PGBIN/postgres" -D "$PGDATA"
