@@ -20,7 +20,7 @@ jobs:
     env:
       POSTGRES_PASSWORD: ci-only-validation-password
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Python syntax
         run: python3 -m py_compile 1cproj/1c-manager/app.py
@@ -67,4 +67,3 @@ jobs:
 
       - name: Validate server Compose configuration
         run: docker compose -f 1cproj/1c-server/docker-compose.yml config --quiet
-
