@@ -205,3 +205,17 @@
 До изменения прав необходимо собрать фактические данные без записи: `stat` для `.env`, `licenses`, `BACKUP_DIR`; `id` и UID/GID пользователя 1С в контейнере; `docker inspect` mounts/ports; и read-only запросы `SHOW hba_file`, `SHOW listen_addresses`, `SHOW password_encryption` плюс выборка активных соединений. По этим данным можно предложить минимальные права и ограничение pg_hba без риска для текущих баз.
 
 Статический security review завершён; устранение найденных рисков намеренно не выполнялось до runtime-проверки владельцев, прав и совместимости.
+
+
+### Итог CI по негативным тестам — 2026-12-07
+
+После исправления тестового mock (использован прямой patch объекта subprocess.run) GitHub Actions завершился успешно на commit `26883a8bc80a8c3ced86197670c6cb5f55fe2cf1`:
+
+- Python syntax — success.
+- Docker detection regression tests — success.
+- Podman rejection regression test для `common.sh` — success.
+- Bash syntax — success.
+- Dockerfile COPY sources — success.
+- Docker Compose config — success.
+
+Первый запуск новых тестов завершился ошибкой самого тестового mock из-за неверного пути patch; тест исправлен, повторный запуск прошёл. Это не было отказом Docker preflight.
