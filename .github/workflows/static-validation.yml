@@ -25,6 +25,12 @@ jobs:
       - name: Python syntax
         run: python3 -m py_compile 1cproj/1c-manager/app.py
 
+      - name: Docker detection regression tests
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+
+      - name: Podman rejection regression test
+        run: bash tests/test_podman_rejection.sh
+
       - name: Bash syntax
         run: |
           find 1cproj -type f \( -name '*.sh' -o -name '1c-xvfb' \) -print0 |
