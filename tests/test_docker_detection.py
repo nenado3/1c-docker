@@ -16,7 +16,7 @@ SPEC.loader.exec_module(APP)
 
 
 class DockerDetectionTests(unittest.TestCase):
-    @patch("one_c_manager_app.subprocess.run")
+    @patch.object(APP.subprocess, "run")
     def test_rejects_podman_server_identity(self, run):
         def fake_run(command, **kwargs):
             if command[-1] == "info":
