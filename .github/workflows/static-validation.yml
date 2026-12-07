@@ -6,6 +6,7 @@ on:
       - main
       - fixes
       - "audit/**"
+      - audit-universal
   pull_request:
     branches:
       - main
