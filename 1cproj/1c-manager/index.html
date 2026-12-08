@@ -1215,7 +1215,7 @@ async function loadPg() {
       '</td><td>' + (protectedRole ? '<span class="mut">Системная роль</span>' :
         '<button class="b sec pg-role-edit" data-role="' + esc(role.name) + '">Изменить</button> ' +
         '<button class="b red pg-role-delete" data-role="' + esc(role.name) + '">Удалить</button>') + '</td></tr>';
-  }).join('') : '<tr><td colspan="8" class="mut">Пользователей и ролей нет</td></tr>';
+  }).join('') : '<tr><td colspan="9" class="mut">Пользователей и ролей нет</td></tr>';
 }
 
 function fileRows(list, kind) {
@@ -1778,7 +1778,7 @@ document.addEventListener('click', async e => {
 
 let editingPgRole = null;
 const pgRoleFields = ['login','superuser','createdb','createrole','inherit','replication','bypassrls'];
-$('pgRolesBody').addEventListener('click', event => {
+$('pgRolesBody').addEventListener('click', async event => {
   const deleteButton = event.target.closest('.pg-role-delete');
   if (deleteButton) {
     const username = deleteButton.dataset.role;
