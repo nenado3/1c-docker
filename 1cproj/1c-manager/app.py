@@ -2112,8 +2112,27 @@ def main():
     ap.add_argument("--token", default=None, help="фиксированный токен (по умолчанию случайный)")
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
+    token = a.token
+    token_file = os.environ.get("ONEC_MANAGER_TOKEN_FILE") or os.path.join(
+        os.path.expanduser("~"), ".config", "1c-manager", "token")
+    if not token:
+        token_file = os.path.abspath(os.path.expanduser(token_file))
+        token_dir = os.path.dirname(token_file)
+        os.makedirs(token_dir, mode=0o700, exist_ok=True)
+        try:
+            fd = os.open(token_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as f:
+                f.write(secrets.token_urlsafe(32) + "\n")
+        except FileExistsError:
+            pass
+        os.chmod(token_file, 0o600)
+        with open(token_file, "r", encoding="utf-8") as f:
+            token = f.read().strip()
+        if not token:
+            raise SystemExit("Файл токена пуст: " + token_file)
+
     cfg.update(server_dir=os.path.abspath(a.server_dir),
-               token=a.token or secrets.token_urlsafe(16), docker=detect_docker())
+               token=token or secrets.token_urlsafe(16), docker=detect_docker())
     load_backup_schedule()
     load_update_schedule()
     migrate_legacy_backups()
