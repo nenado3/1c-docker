@@ -32,7 +32,7 @@ class WebImportRoutingTests(unittest.TestCase):
         self.assertEqual(result, {"job": "test"})
         args = run.call_args.args
         self.assertEqual(args[1:3], ("server", "import.sh"))
-        self.assertEqual(args[4:6], ("dt", "", ""))
+        self.assertEqual(args[5:8], ("dt", "", ""))
         self.assertEqual(args[-2:], ("new", "fresh_base"))
         self.assertEqual(args[-3], str(self.archive))
 
