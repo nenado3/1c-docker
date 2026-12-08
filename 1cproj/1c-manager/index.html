@@ -2112,12 +2112,25 @@ $('buildOk').onclick = async () => {
   catch (e) { conLine('ОШИБКА загрузки установщиков: ' + e.message); return; }
   runAction({action: 'build', project: 'server', memory: mem, postgres_memory: pgMem, onec_version: version});
 };
-function uploadFileWithProgress(file, prefix = 'upload', ib = '') {
+async function uploadFileWithProgress(file, prefix = 'upload', ib = '') {
+  // До отправки проверяем, что браузер действительно может прочитать выбранный файл.
+  // Это позволяет показать отдельную ошибку доступа к локальному файлу, а не маскировать её сетевой ошибкой.
+  try {
+    await file.slice(0, Math.min(file.size, 1)).arrayBuffer();
+  } catch (error) {
+    const reason = error && error.name ? error.name : 'ошибка чтения';
+    throw new Error('Браузер не может прочитать выбранный файл «' + file.name +
+      '» (' + reason + '). Проверьте права чтения файла, что файл не заблокирован другой программой, ' +
+      'и попробуйте скопировать его в обычную локальную папку.');
+  }
+
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const progress = $(prefix + 'Progress'), fill = $(prefix + 'ProgressFill');
     progress.style.display = 'block';
+    let uploadedBytes = 0;
     const update = (loaded, total, percent) => {
+      uploadedBytes = loaded;
       const pct = Math.max(0, Math.min(100, percent || 0));
       fill.style.width = pct + '%';
       $(prefix + 'ProgressLabel').textContent = 'Загрузка: ' + Math.round(pct) + '%';
@@ -2138,7 +2151,16 @@ function uploadFileWithProgress(file, prefix = 'upload', ib = '') {
         resolve(result);
       } else reject(new Error(result.error || ('Ошибка загрузки HTTP ' + xhr.status)));
     };
-    xhr.onerror = () => reject(new Error('Сетевая ошибка при загрузке файла'));
+    xhr.onerror = () => {
+      if (uploadedBytes === 0) {
+        reject(new Error('Браузер не смог передать содержимое файла. Проверьте доступ браузера к файлу и его расположение; ' +
+          'если файл открыт с сетевого, съёмного или защищённого диска, скопируйте его на локальный диск и повторите загрузку. ' +
+          'Проверка чтения файла перед отправкой прошла успешно, поэтому возможна также блокировка запроса браузером.'));
+      } else {
+        reject(new Error('Передача прервалась после ' + fmtSize(uploadedBytes) + ' из ' + fmtSize(file.size) +
+          '. Проверьте соединение и доступность файла, затем повторите загрузку.'));
+      }
+    };
     xhr.onabort = () => reject(new Error('Загрузка отменена'));
     xhr.send(file);
   });
