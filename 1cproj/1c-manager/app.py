@@ -1951,7 +1951,7 @@ class H(BaseHTTPRequestHandler):
                     if downloaded != size:
                         raise ValueError("файл скачан не полностью: получено %s из %s байт" % (downloaded, size))
                     os.replace(part, dest)
-                    os.chmod(dest, 0o666)
+                    os.chmod(dest, 0o640)
                 except Exception:
                     try: os.unlink(part)
                     except OSError: pass
@@ -1989,7 +1989,7 @@ class H(BaseHTTPRequestHandler):
                         f.flush()
                         os.fsync(f.fileno())
                     os.replace(part, dest)
-                    os.chmod(dest, 0o666)
+                    os.chmod(dest, 0o640)
                 except Exception:
                     try: os.unlink(part)
                     except OSError: pass
@@ -2016,7 +2016,7 @@ class H(BaseHTTPRequestHandler):
                         f.flush()
                         os.fsync(f.fileno())
                     os.replace(part, dest)
-                    os.chmod(dest, 0o666)
+                    os.chmod(dest, 0o640)
                 except Exception:
                     try: os.unlink(part)
                     except OSError: pass
@@ -2045,7 +2045,7 @@ class H(BaseHTTPRequestHandler):
                         f.flush()
                         os.fsync(f.fileno())
                     os.replace(part, dest)
-                    os.chmod(dest, 0o666)
+                    os.chmod(dest, 0o640)
                 except Exception:
                     try: os.unlink(part)
                     except OSError: pass
