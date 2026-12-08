@@ -24,6 +24,8 @@ case "$1" in
         DB="${1:-$DB_NAME}"
         [[ "$DB" =~ ^[A-Za-z0-9_.-]{1,63}$ && "$DB" != "." && "$DB" != ".." ]] || die "недопустимое имя базы PostgreSQL"
         DB_ROOT="${BACKUP_DIR%/}/${DB}"; PG_DIR="$DB_ROOT/pg"; LOG_DIR="$DB_ROOT/logs"
+        # Дамп создаётся локальным пользователем; закрываем доступ посторонним по умолчанию.
+        umask 077
         mkdir -p "$DB_ROOT/dt" "$DB_ROOT/cf" "$PG_DIR" "$LOG_DIR" || die "не удалось создать каталоги базы $DB"
         OUT="$PG_DIR/${DB}_$(date +%Y%m%d_%H%M%S).dump"
         LOG="$LOG_DIR/pg_dump_$(date +%Y%m%d_%H%M%S).log"
@@ -88,7 +90,8 @@ echo "--- журнал конфигуратора ---"
 cat "${LOG_DIR}/$LOGF" 2>/dev/null || echo "(журнал пуст)"
 echo "----------------------------"
 
-$DOCKER compose exec -T onec-server chmod a+rw "/home/usr1cv8/backups/$IB/$KIND/$FILE" "/home/usr1cv8/backups/$IB/logs/$LOGF" 2>/dev/null || true
+# Не расширяем права файлов через chmod a+rw: сохраняем ACL и политику доступа,
+# заданные на хосте для смонтированного BACKUP_DIR.
 if [ $RC -eq 0 ] && [ -s "${BACKUP_KIND_DIR}/$FILE" ]; then
     ls -lh "${BACKUP_KIND_DIR}/$FILE"
     echo "Готово: $(cd "$BACKUP_KIND_DIR" && pwd)/$FILE"
