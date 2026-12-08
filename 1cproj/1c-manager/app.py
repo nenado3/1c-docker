@@ -525,6 +525,10 @@ def do_action(body):
     if a == "start_server":
         return script_job("Запуск сервера и создание базы", "server", "start.sh")
     if a == "start_server_with_dt":
+        # Совместимость со старой кнопкой запуска из .dt: создание новой ИБ
+        # должно идти тем же безопасным путём, что и import_file(new_base=true).
+        # Не вызываем start-with-dt.sh/start.sh: это могло повторно поднять
+        # Compose и затронуть уже работающие базы.
         ib = need(body, "ib", NAME_RE)
         filename = need(body, "filename", re.compile(r"^[A-Za-z0-9_.-]{1,180}\.dt$", re.I), 190)
         db_name = str(body.get("db_name") or ib).strip()
@@ -541,8 +545,9 @@ def do_action(body):
         uploaded_file = os.path.join(backup_base_dir(ib, "dt"), filename)
         if not os.path.isfile(uploaded_file) or os.path.getsize(uploaded_file) <= 0:
             raise ValueError("Загруженный .dt не найден или пуст: %s" % uploaded_file)
-        return script_job("Запуск сервера и создание базы %s из .dt" % ib, "server",
-                          "start-with-dt.sh", ib, filename, uploaded_file, db_name, db_user, db_pwd)
+        return script_job("Создание отдельной базы %s из .dt" % ib, "server",
+                          "import.sh", ib, filename, "dt", "", "", db_user, db_pwd,
+                          uploaded_file, "new", db_name)
     if a == "backup_dt":
         ib = need(body, "ib", NAME_RE)
         # Защита на стороне сервера: выгрузка запрещена, пока в базе есть сеансы.
