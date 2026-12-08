@@ -90,17 +90,28 @@ AUTH=(); [ -n "$U" ] && AUTH=(/N "$U" /P "$P")
     /DisableStartupDialogs /DisableStartupMessages "$OP" "$OUT" /Out "$LOG"
 ' _ "$IB" "$IB_USER" "$IB_PASS" "/home/usr1cv8/backups/$IB/$KIND/$FILE" "/home/usr1cv8/backups/$IB/logs/$LOGF" "$OP" || RC=$?
 
+# Конфигуратор работает в контейнере от root. Перед чтением журнала на хосте
+# передаём его владельцу-пользователю, запустившему backup.sh, и закрываем
+# доступ посторонним. Выполняем и при ошибке выгрузки — журнал нужен для диагностики.
+HOST_UID="${SUDO_UID:-$(id -u)}"
+HOST_GID="${SUDO_GID:-$(id -g)}"
+$DOCKER compose exec -T -u 0 onec-server bash -c '
+LOG="$1"; UID_HOST="$2"; GID_HOST="$3"
+if [ -e "$LOG" ]; then
+    chown "$UID_HOST:$GID_HOST" "$LOG" && chmod 0640 "$LOG"
+fi
+' _ "/home/usr1cv8/backups/$IB/logs/$LOGF" "$HOST_UID" "$HOST_GID" \
+    || die "не удалось назначить владельца и права для журнала резервной копии"
+
 echo "--- журнал конфигуратора ---"
 cat "${LOG_DIR}/$LOGF" 2>/dev/null || echo "(журнал пуст)"
-echo "----------------------------"
+
 
 # Не расширяем права файлов через chmod a+rw: сохраняем ACL и политику доступа,
 # заданные на хосте для смонтированного BACKUP_DIR.
 if [ $RC -eq 0 ] && [ -s "${BACKUP_KIND_DIR}/$FILE" ]; then
     # docker compose exec запускает конфигуратор от root, поэтому назначаем
     # владельцем файла пользователя, запустившего backup.sh на хосте.
-    HOST_UID="${SUDO_UID:-$(id -u)}"
-    HOST_GID="${SUDO_GID:-$(id -g)}"
     $DOCKER compose exec -T -u 0 onec-server bash -c 'chown "$1:$2" "$3" && chmod 0640 "$3"' _ \
         "$HOST_UID" "$HOST_GID" "/home/usr1cv8/backups/$IB/$KIND/$FILE" \
         || die "не удалось назначить права чтения для резервной копии"
