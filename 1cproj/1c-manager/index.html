@@ -1213,7 +1213,8 @@ async function loadPg() {
       '</td><td>' + yesNo(role.replication) + '</td><td>' + yesNo(role.bypassrls) +
       '</td><td>' + esc(role.memberships || '—') + (attrs ? '<div class="mut" style="font-size:11px;margin-top:4px">' + attrs + '</div>' : '') +
       '</td><td>' + (protectedRole ? '<span class="mut">Системная роль</span>' :
-        '<button class="b sec pg-role-edit" data-role="' + esc(role.name) + '">Изменить</button>') + '</td></tr>';
+        '<button class="b sec pg-role-edit" data-role="' + esc(role.name) + '">Изменить</button> ' +
+        '<button class="b red pg-role-delete" data-role="' + esc(role.name) + '">Удалить</button>') + '</td></tr>';
   }).join('') : '<tr><td colspan="8" class="mut">Пользователей и ролей нет</td></tr>';
 }
 
@@ -1778,6 +1779,22 @@ document.addEventListener('click', async e => {
 let editingPgRole = null;
 const pgRoleFields = ['login','superuser','createdb','createrole','inherit','replication','bypassrls'];
 $('pgRolesBody').addEventListener('click', event => {
+  const deleteButton = event.target.closest('.pg-role-delete');
+  if (deleteButton) {
+    const username = deleteButton.dataset.role;
+    if (!confirm('Удалить роль PostgreSQL «' + username + '»? Операция необратима. Если роль владеет объектами или имеет выданные привилегии, PostgreSQL откажет в удалении; связанные объекты автоматически удаляться не будут.')) return;
+    deleteButton.disabled = true;
+    try {
+      await runAction({action:'postgres_drop_role', username});
+      await new Promise(resolve => setTimeout(resolve, 1200));
+      await loadPg();
+    } catch (e) {
+      alert('Не удалось удалить роль «' + username + '»: ' + e.message);
+    } finally {
+      deleteButton.disabled = false;
+    }
+    return;
+  }
   const button = event.target.closest('.pg-role-edit');
   if (!button) return;
   const role = (window.pgRolesCache || []).find(item => item.name === button.dataset.role);
