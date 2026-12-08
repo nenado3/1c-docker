@@ -54,6 +54,8 @@ ONEC_BIN="/opt/1cv8/current"
 
 die() { echo "ОШИБКА: $*" >&2; exit 1; }
 
-# Каталоги, монтируемые в контейнер (создаём заранее, иначе Docker создаст их от root)
+# Создаём каталоги, но не меняем права BACKUP_DIR:
+# доступ контейнера к нему должен задаваться владельцем/ACL на хосте.
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
-mkdir -p licenses "$BACKUP_DIR" && chmod 1777 licenses && chmod 777 "$BACKUP_DIR" 2>/dev/null || true
+mkdir -p licenses "$BACKUP_DIR" || die "не удалось создать каталоги licenses и резервных копий"
+chmod 1777 licenses || die "не удалось установить права каталога licenses"
