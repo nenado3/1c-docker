@@ -31,6 +31,10 @@ case "$1" in
         LOG="$LOG_DIR/pg_dump_$(date +%Y%m%d_%H%M%S).log"
         echo "Дамп PostgreSQL базы '$DB' в $OUT ..." | tee -a "$LOG"
         if $DOCKER compose exec -T postgres bash -c 'runuser -u postgres -- /usr/local/pgbin/pg_dump -Fc -d "$1"' _ "$DB" > "$OUT" 2>>"$LOG" && [ -s "$OUT" ]; then
+            HOST_UID="${SUDO_UID:-$(id -u)}"
+            HOST_GID="${SUDO_GID:-$(id -g)}"
+            chown "$HOST_UID:$HOST_GID" "$OUT" && chmod 0640 "$OUT" \
+                || die "не удалось назначить права чтения для дампа PostgreSQL"
             ls -lh "$OUT"
             echo "Восстановление: pg_restore -d <пустая база> файл.dump (на PostgreSQL с mchar и fulleq)."
             exit 0
