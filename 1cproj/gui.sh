@@ -11,18 +11,15 @@ command -v python3 >/dev/null 2>&1 || {
 
 if command -v systemctl >/dev/null 2>&1 &&
    systemctl is-active --quiet 1c-manager.service; then
-    if ! command -v journalctl >/dev/null 2>&1; then
-        echo "ОШИБКА: панель уже работает как 1c-manager.service, но journalctl недоступен." >&2
+    TOKEN_FILE="${ONEC_MANAGER_TOKEN_FILE:-$HOME/.config/1c-manager/token}"
+    if [ ! -r "$TOKEN_FILE" ]; then
+        echo "ОШИБКА: файл токена не найден или недоступен: $TOKEN_FILE" >&2
         exit 1
     fi
 
-    URL=$(journalctl -u 1c-manager.service -n 100 --no-pager -o cat 2>/dev/null |
-        grep -oE 'http://127\.0\.0\.1:8765/\?token=[A-Za-z0-9_-]+' |
-        tail -n 1)
-
-    if [ -z "$URL" ]; then
-        echo "ОШИБКА: служба 1c-manager.service работает, но её адрес с токеном не найден в журнале." >&2
-        echo "Проверьте: sudo journalctl -u 1c-manager.service -n 50 --no-pager" >&2
+    TOKEN=$(cat "$TOKEN_FILE")
+    if [ -z "$TOKEN" ]; then
+        echo "ОШИБКА: файл токена пуст." >&2
         exit 1
     fi
 
@@ -31,7 +28,7 @@ if command -v systemctl >/dev/null 2>&1 &&
         exit 1
     fi
 
-    xdg-open "$URL" >/dev/null 2>&1 &
+    xdg-open "http://127.0.0.1:8765/?token=${TOKEN}" >/dev/null 2>&1 &
     exit 0
 fi
 
