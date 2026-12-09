@@ -27,9 +27,10 @@ LAUNCHER="$DESKTOP_DIR/1С Docker.desktop"
 # Удаляем ярлык старого формата, который запускал отдельный экземпляр панели.
 rm -f "$DESKTOP_DIR/Менеджер 1С.desktop"
 
-# Экранирование пути для поля Exec в Desktop Entry.
-ESCAPED_GUI="${GUI_SCRIPT//\\/\\\\}"
-ESCAPED_GUI="${ESCAPED_GUI//\"/\\\"}"
+# Desktop Entry передаёт команду bash -c одним аргументом.
+# Кавычки вокруг пути сохраняют корректную работу, даже если в нём есть пробелы.
+ESCAPED_PROJECT_DIR="${PROJECT_DIR//\\/\\\\}"
+ESCAPED_PROJECT_DIR="${ESCAPED_PROJECT_DIR//\\\"/\\\\\\\"}"
 
 cat > "$LAUNCHER" <<EOF
 [Desktop Entry]
@@ -37,9 +38,10 @@ Version=1.0
 Type=Application
 Name=1С Docker
 Comment=Открыть веб-панель 1С Docker
-Exec=/bin/bash "$ESCAPED_GUI"
+Exec=/bin/bash -c "cd \\"$ESCAPED_PROJECT_DIR\\" && exec ./gui.sh"
 Icon=web-browser
-Terminal=true
+Terminal=false
+StartupNotify=true
 Categories=Development;System;Network;
 EOF
 
@@ -50,5 +52,5 @@ if command -v gio >/dev/null 2>&1; then
 fi
 
 echo "Ярлык создан: $LAUNCHER"
-echo "Он открывает существующую службу 1c-manager.service."
+echo "Он открывает gui.sh, который использует работающую службу 1c-manager.service."
 echo "Если служба остановлена, gui.sh запустит её; второй экземпляр панели не создаётся."
