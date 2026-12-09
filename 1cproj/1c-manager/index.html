@@ -1965,8 +1965,7 @@ document.addEventListener('click', async e => {
       return;
     }
     if (!confirm('Выкинуть всех ' + sessions.length + ' пользователей из базы «' + baseName + '»?\n\nТекущая работа пользователей будет прервана, несохранённые данные могут быть потеряны. Фоновые задания 1С не затрагиваются.')) return;
-    await runAction({action:'session_kill_many', ids:sessions.map(x => x.session)});
-    await loadBases();
+    runAction({action:'session_kill_many', ids:sessions.map(x => x.session)});
     return;
   }
   if (t.dataset.kill) { if (confirm('Завершить сеанс?')) runAction({action: 'session_kill', id: t.dataset.kill}); return; }
