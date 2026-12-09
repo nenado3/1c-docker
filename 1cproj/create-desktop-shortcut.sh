@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -euo pipefail
 
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -23,21 +23,24 @@ if [[ -z "${DESKTOP_DIR:-}" || ! -d "$DESKTOP_DIR" ]]; then
 fi
 
 mkdir -p "$DESKTOP_DIR"
-LAUNCHER="$DESKTOP_DIR/Менеджер 1С.desktop"
-# Escape backslashes and double quotes for the Desktop Entry Exec field.
-ESCAPED_DIR=${PROJECT_DIR//\\/\\\\}
-ESCAPED_DIR=${ESCAPED_DIR//\"/\\\"}
+LAUNCHER="$DESKTOP_DIR/1С Docker.desktop"
+
+# Экранирование пути для поля Exec в Desktop Entry.
+ESCAPED_GUI="${GUI_SCRIPT//\\/\\\\}"
+ESCAPED_GUI="${ESCAPED_GUI//\"/\\\"}"
+
 cat > "$LAUNCHER" <<EOF
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Менеджер 1С
-Comment=Запуск веб-панели управления 1С Docker
-Exec=/bin/bash -c "cd '$ESCAPED_DIR' && exec ./gui.sh"
+Name=1С Docker
+Comment=Открыть веб-панель 1С Docker
+Exec=/bin/bash "$ESCAPED_GUI"
 Icon=web-browser
 Terminal=true
-Categories=Development;System;
+Categories=Development;System;Network;
 EOF
+
 chmod +x "$LAUNCHER"
 
 if command -v gio >/dev/null 2>&1; then
@@ -45,4 +48,5 @@ if command -v gio >/dev/null 2>&1; then
 fi
 
 echo "Ярлык создан: $LAUNCHER"
-echo "Для запуска дважды щёлкните «Менеджер 1С» на рабочем столе."
+echo "Он открывает существующую службу 1c-manager.service."
+echo "Если служба остановлена, gui.sh запустит её; второй экземпляр панели не создаётся."
