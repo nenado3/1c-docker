@@ -951,6 +951,22 @@ input[type="checkbox"],input[type="radio"]{
     <button class="b" id="baseLockSubmit" type="button">Продолжить</button>
   </div>
 </dialog>
+<dialog id="dlgAllowOneUser" aria-labelledby="allowOneUserTitle" style="width:min(480px,calc(100vw - 28px));max-width:480px">
+  <div class="base-lock-head"><h3 id="allowOneUserTitle">Разрешить вход одному пользователю</h3></div>
+  <div class="base-lock-body">
+    <div class="mut" id="allowOneUserBase"></div>
+    <div><label for="allowOneUserName">Кому передать код (имя пользователя)</label><input id="allowOneUserName" autocomplete="off" placeholder="Например, Иванов"></div>
+    <div><label for="allowOneUserCode">Код разрешения входа</label><div style="display:flex;gap:8px;align-items:center"><input id="allowOneUserCode" readonly spellcheck="false" style="font-family:monospace;flex:1;min-width:0"><button class="b sec" id="allowOneUserRegenerate" type="button">Новый код</button></div></div>
+    <p class="mut" style="font-size:12px;margin:0">Код не привязан к имени пользователя: войти сможет любой, кому вы его передадите. Блокировка базы и запрет регламентных заданий останутся включёнными. Пользователю нужно добавить <code>/UCКОД</code> в параметры запуска 1С.</p>
+    <div><label for="allowOneUserAdmin">Пользователь 1С с правами администратора базы</label><input id="allowOneUserAdmin" autocomplete="username" placeholder="Администратор"></div>
+    <div><label for="allowOneUserPassword">Пароль администратора базы</label><input id="allowOneUserPassword" type="password" autocomplete="current-password"></div>
+    <div id="allowOneUserStatus" class="mut" role="status" aria-live="polite"></div>
+  </div>
+  <div class="base-lock-actions">
+    <button class="b sec" id="allowOneUserCancel" type="button">Отмена</button>
+    <button class="b green" id="allowOneUserApply" type="button">Разрешить вход по коду</button>
+  </div>
+</dialog>
 <dialog id="dlgDrop">
   <h3 style="margin-top:0">Удаление информационной базы</h3>
   <label>База</label><input id="dropName" readonly>
@@ -1356,9 +1372,10 @@ async function loadBases() {
     const sessionsDenied = Object.prototype.hasOwnProperty.call(savedLockState, i.infobase)
       ? !!savedLockState[i.infobase]
       : ['on', 'yes', 'true', '1'].includes(String(i['sessions-deny'] || '').toLowerCase());
-    const lockAction = '<button class="b ' + (sessionsDenied ? 'green' : 'red') + '" data-base-lock="' + esc(i.infobase) +
-      '" data-base-name="' + esc(i.name) + '" data-locked="' + (!sessionsDenied) + '">' +
-      (sessionsDenied ? 'Разблокировать базу' : 'Заблокировать базу') + '</button>';
+    const lockAction = (sessionsDenied
+      ? '<button class="b green" data-base-lock="' + esc(i.infobase) + '" data-base-name="' + esc(i.name) + '" data-locked="false">Разблокировать базу</button> ' +
+        '<button class="b sec" data-base-allow-user="' + esc(i.infobase) + '" data-base-name="' + esc(i.name) + '">Разрешить вход одному пользователю</button>'
+      : '<button class="b red" data-base-lock="' + esc(i.infobase) + '" data-base-name="' + esc(i.name) + '" data-locked="true">Заблокировать базу</button>');
     return '<tr><td><b>' + esc(i.name) + '</b></td><td class="mono">' + esc(i.infobase) + '</td><td>' + esc(i.descr || '') +
       '</td><td>' + webBadge + ' ' + webAction + ' ' + openWeb + ' ' + lockAction +
       '<button class="b sec" data-dump="' + esc(i.name) + '">Выгрузить .dt</button>' +
@@ -1981,6 +1998,20 @@ document.addEventListener('click', async e => {
     $('dlgDrop').showModal();
     return;
   }
+  if (t.dataset.baseAllowUser) {
+    const dlg = $('dlgAllowOneUser');
+    dlg.dataset.id = t.dataset.baseAllowUser;
+    dlg.dataset.name = t.dataset.baseName || 'выбранной базы';
+    $('allowOneUserBase').textContent = 'База: ' + dlg.dataset.name + '. Общая блокировка останется включённой.';
+    $('allowOneUserName').value = '';
+    $('allowOneUserAdmin').value = '';
+    $('allowOneUserPassword').value = '';
+    $('allowOneUserStatus').textContent = '';
+    const bytes = crypto.getRandomValues(new Uint8Array(12));
+    $('allowOneUserCode').value = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    dlg.showModal();
+    return;
+  }
   if (t.dataset.baseLock) {
     const locked = t.dataset.locked === 'true';
     const dlg = $('dlgBaseLock');
@@ -2370,6 +2401,25 @@ $('dOk').onclick = async () => {
     $('dlgDump').close();
     runAction({action: 'backup_dt', ib: $('dName').value, user: $('dUser').value, pwd: $('dPwd').value});
   }
+};
+$('allowOneUserRegenerate').onclick = () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  $('allowOneUserCode').value = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+};
+$('allowOneUserCancel').onclick = () => { $('allowOneUserPassword').value = ''; $('dlgAllowOneUser').close(); };
+$('allowOneUserApply').onclick = () => {
+  const targetName = $('allowOneUserName').value.trim();
+  const ibUser = $('allowOneUserAdmin').value.trim();
+  const ibPwd = $('allowOneUserPassword').value;
+  const permissionCode = $('allowOneUserCode').value.trim();
+  if (!targetName || !ibUser || !ibPwd) { $('allowOneUserStatus').textContent = 'Заполните имя пользователя и учётные данные администратора базы.'; return; }
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(permissionCode)) { $('allowOneUserStatus').textContent = 'Код должен содержать от 8 до 64 латинских букв, цифр, дефисов или подчёркиваний.'; return; }
+  const baseName = $('dlgAllowOneUser').dataset.name || 'выбранной базы';
+  if (!confirm('Настроить код входа для передачи пользователю «' + targetName + '» в базе «' + baseName + '»? Код сможет использовать любой, кто его узнает.')) return;
+  const body = {action:'infobase_sessions_allow_user', id:$('dlgAllowOneUser').dataset.id, ib_user:ibUser, ib_pwd:ibPwd, permission_code:permissionCode};
+  $('allowOneUserPassword').value = '';
+  $('dlgAllowOneUser').close();
+  runAction(body);
 };
 $('baseLockCancel').onclick = () => { $('baseLockPassword').value = ''; $('dlgBaseLock').close(); };
 $('dlgBaseLock').addEventListener('click', e => { if (e.target === $('dlgBaseLock')) $('dlgBaseLock').close(); });
