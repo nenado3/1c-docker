@@ -956,7 +956,7 @@ input[type="checkbox"],input[type="radio"]{
   <div class="base-lock-body">
     <div class="mut" id="allowOneUserBase"></div>
     <div><label for="allowOneUserName">Кому передать код (имя пользователя)</label><input id="allowOneUserName" autocomplete="off" placeholder="Например, Иванов"></div>
-    <div><label for="allowOneUserCode">Код разрешения входа</label><div style="display:flex;gap:8px;align-items:center"><input id="allowOneUserCode" readonly spellcheck="false" style="font-family:monospace;flex:1;min-width:0"><button class="b sec" id="allowOneUserRegenerate" type="button">Новый код</button></div></div>
+    <div><label for="allowOneUserCode">Код разрешения входа</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="allowOneUserCode" readonly spellcheck="false" style="font-family:monospace;flex:1;min-width:0"><button class="b sec" id="allowOneUserCopy" type="button">Копировать</button><button class="b sec" id="allowOneUserRegenerate" type="button">Новый код</button></div></div>
     <p class="mut" style="font-size:12px;margin:0">Код не привязан к имени пользователя: войти сможет любой, кому вы его передадите. Блокировка базы и запрет регламентных заданий останутся включёнными. Пользователю нужно добавить <code>/UCКОД</code> в параметры запуска 1С.</p>
     <div><label for="allowOneUserAdmin">Пользователь 1С с правами администратора базы</label><input id="allowOneUserAdmin" autocomplete="username" placeholder="Администратор"></div>
     <div><label for="allowOneUserPassword">Пароль администратора базы</label><input id="allowOneUserPassword" type="password" autocomplete="current-password"></div>
@@ -2400,6 +2400,17 @@ $('dOk').onclick = async () => {
   if (!$('dOk').disabled) {
     $('dlgDump').close();
     runAction({action: 'backup_dt', ib: $('dName').value, user: $('dUser').value, pwd: $('dPwd').value});
+  }
+};
+$('allowOneUserCopy').onclick = async () => {
+  const value = $('allowOneUserCode').value;
+  try {
+    await navigator.clipboard.writeText(value);
+    $('allowOneUserStatus').textContent = 'Код скопирован. Передайте его только выбранному пользователю.';
+  } catch (e) {
+    $('allowOneUserCode').focus();
+    $('allowOneUserCode').select();
+    $('allowOneUserStatus').textContent = 'Не удалось скопировать автоматически. Код выделен — скопируйте его вручную.';
   }
 };
 $('allowOneUserRegenerate').onclick = () => {
