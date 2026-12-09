@@ -1679,6 +1679,32 @@ def api_get(path, q):
                 items.append({"name": d["Names"], "state": d.get("State", ""), "status": d.get("Status", ""),
                               "image": d.get("Image", ""), "ports": d.get("Ports", "")})
         return {"containers": sorted(items, key=lambda x: x["name"])}
+    if path == "/api/container_stats":
+        # Docker сам рассчитывает CPU% по разнице счётчиков; память и I/O
+        # снимаются одним коротким запросом без запуска постоянного демона.
+        r = dk("stats", "--no-stream", "--format",
+               "{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}|{{.MemPerc}}|{{.NetIO}}|{{.BlockIO}}")
+        if r.returncode != 0:
+            raise ValueError((r.stderr or r.stdout).strip() or "не удалось получить статистику контейнеров")
+        items = []
+        for line in r.stdout.splitlines():
+            parts = line.split("|")
+            if len(parts) != 6 or parts[0] not in CONTAINERS:
+                continue
+            def percent(value):
+                try:
+                    return float(value.strip().rstrip("%"))
+                except (TypeError, ValueError):
+                    return None
+            items.append({
+                "name": parts[0],
+                "cpu": percent(parts[1]),
+                "memory": parts[2].strip(),
+                "memory_percent": percent(parts[3]),
+                "network": parts[4].strip(),
+                "block": parts[5].strip()
+            })
+        return {"items": sorted(items, key=lambda x: x["name"])}
     if path == "/api/memory":
         env = read_env(cfg["server_dir"])
         limit = (env.get("SERVER_MEMORY_LIMIT") or "0").strip()
