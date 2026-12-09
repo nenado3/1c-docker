@@ -761,6 +761,23 @@ def do_action(body):
         ib_pwd = need(body, "ib_pwd", maxlen=256)
         return rac_job("Удаление базы %s" % i, "drop", i, ib_user, ib_pwd,
                        "--drop-database" if body.get("drop_db") else "")
+    if a == "infobase_sessions_lock":
+        i = need(body, "id", UUID_RE)
+        ib_user = need(body, "ib_user", maxlen=128)
+        ib_pwd = need(body, "ib_pwd", maxlen=256)
+        locked = body.get("locked")
+        if not isinstance(locked, bool):
+            raise ValueError("не задано состояние блокировки")
+        state = "on" if locked else "off"
+        message = "База заблокирована через веб-панель" if locked else ""
+        commands = ["set -e", "R=/opt/1cv8/current/rac",
+                    'C=$("$R" cluster list 2>&1 | awk \'/^cluster/{print $3; exit}\')',
+                    '[ -n "$C" ] || { echo "Кластер 1С не найден" >&2; exit 3; }',
+                    '"$R" infobase update --cluster="$C" --infobase=%s --infobase-user=%s --infobase-pwd=%s --sessions-deny=%s --scheduled-jobs-deny=%s%s' %
+                    (shlex.quote(i), shlex.quote(ib_user), shlex.quote(ib_pwd), state, state,
+                     ' --denied-message=' + shlex.quote(message) if locked else '')]
+        return run_job(("Блокировка" if locked else "Разблокировка") + " информационной базы",
+                       cfg["docker"] + ["exec", "onec-server", "bash", "-lc", "\\n".join(commands)])
     if a == "session_kill":
         return rac_job("Завершение сеанса", "kill", need(body, "id", UUID_RE))
     if a == "session_kill_many":
