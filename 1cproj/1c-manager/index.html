@@ -1320,8 +1320,12 @@ async function loadBases() {
       ? '<button type="button" class="b green" data-open-web="' + esc(publicationUrl) +
         '" title="Открыть публикацию по HTTP: ' + esc(publicationUrl) + '">Открыть веб</button>'
       : '';
+    const sessionsDenied = ['on', 'yes', 'true', '1'].includes(String(i['sessions-deny'] || '').toLowerCase());
+    const lockAction = '<button class="b ' + (sessionsDenied ? 'sec' : 'red') + '" data-base-lock="' + esc(i.infobase) +
+      '" data-base-name="' + esc(i.name) + '" data-locked="' + (!sessionsDenied) + '">' +
+      (sessionsDenied ? 'Разблокировать базу' : 'Заблокировать базу') + '</button>';
     return '<tr><td><b>' + esc(i.name) + '</b></td><td class="mono">' + esc(i.infobase) + '</td><td>' + esc(i.descr || '') +
-      '</td><td>' + webBadge + ' ' + webAction + ' ' + openWeb +
+      '</td><td>' + webBadge + ' ' + webAction + ' ' + openWeb + ' ' + lockAction +
       '<button class="b sec" data-dump="' + esc(i.name) + '">Выгрузить .dt</button>' +
       '<button class="b red" data-drop="' + esc(i.infobase) + '" data-name="' + esc(i.name) + '">Удалить</button></td></tr>';
   }).join('') : '<tr><td colspan="4" class="mut">Баз нет</td></tr>';
@@ -1940,6 +1944,18 @@ document.addEventListener('click', async e => {
     $('dropPwd').value = '';
     $('dlgDrop').dataset.id = t.dataset.drop;
     $('dlgDrop').showModal();
+    return;
+  }
+  if (t.dataset.baseLock) {
+    const locked = t.dataset.locked === 'true';
+    const baseName = t.dataset.baseName || 'выбранной базы';
+    const ibUser = prompt('Введите пользователя 1С с правами администратора базы «' + baseName + '»:');
+    if (ibUser === null || !ibUser.trim()) return;
+    const ibPwd = prompt('Введите пароль пользователя 1С:');
+    if (ibPwd === null) return;
+    if (!confirm((locked ? 'Заблокировать' : 'Разблокировать') + ' базу «' + baseName + '»? ' +
+      (locked ? 'Новые подключения и регламентные задания будут запрещены.' : 'Новые подключения и регламентные задания снова будут разрешены.'))) return;
+    runAction({action:'infobase_sessions_lock', id:t.dataset.baseLock, ib_user:ibUser.trim(), ib_pwd:ibPwd, locked});
     return;
   }
   if (t.dataset.killBase) {
