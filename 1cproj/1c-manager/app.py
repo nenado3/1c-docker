@@ -761,6 +761,20 @@ def do_action(body):
         ib_pwd = need(body, "ib_pwd", maxlen=256)
         return rac_job("Удаление базы %s" % i, "drop", i, ib_user, ib_pwd,
                        "--drop-database" if body.get("drop_db") else "")
+    if a == "infobase_sessions_allow_user":
+        i = need(body, "id", UUID_RE)
+        ib_user = need(body, "ib_user", maxlen=128)
+        ib_pwd = need(body, "ib_pwd", maxlen=256)
+        permission_code = need(body, "permission_code", re.compile(r"^[A-Za-z0-9_-]{8,64}$"), 64)
+        commands = ["set -e", "R=/opt/1cv8/current/rac",
+                    'C=$("$R" cluster list 2>&1 | awk \'/^cluster/{print $3; exit}\')',
+                    '[ -n "$C" ] || { echo "Кластер 1С не найден" >&2; exit 3; }',
+                    '"$R" infobase update --cluster="$C" --infobase=%s --infobase-user=%s --infobase-pwd=%s --sessions-deny=on --scheduled-jobs-deny=on --denied-message=%s --permission-code=%s' %
+                    (shlex.quote(i), shlex.quote(ib_user), shlex.quote(ib_pwd),
+                     shlex.quote("База закрыта. Для разрешённого входа используйте код доступа."),
+                     shlex.quote(permission_code))]
+        return run_job("Настройка разрешённого входа в заблокированную базу",
+                       cfg["docker"] + ["exec", "onec-server", "bash", "-lc", "; ".join(commands)])
     if a == "infobase_sessions_lock":
         i = need(body, "id", UUID_RE)
         ib_user = need(body, "ib_user", maxlen=128)
