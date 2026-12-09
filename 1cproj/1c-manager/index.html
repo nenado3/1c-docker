@@ -202,6 +202,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 #dlgUpdate .update-source-tab.active{background:var(--acc);color:var(--accfg);border-color:var(--acc)}
 #dlgUpdate .update-source-panel[hidden]{display:none}
 #dlgUpdate .update-source-panel{padding:2px 0}
+/* Переключатель источника архива при создании/загрузке базы */
+#dlgImport .update-source-tabs{display:flex;gap:6px;margin:0 0 12px;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+#dlgImport .update-source-tab{flex:1;min-height:36px;padding:7px 12px;border-radius:6px}
+#dlgImport .update-source-tab.active{background:var(--acc);color:var(--accfg);border-color:var(--acc)}
+#dlgImport .update-source-panel[hidden]{display:none}
+#dlgImport .update-source-panel{padding:2px 0}
+#dlgImport #importYandexUrl{display:block;width:100%;min-width:0;min-height:40px;padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
 /* Простое и компактное оформление окна обновления базы */
 #dlgUpdate{width:min(680px,calc(100vw - 28px));max-width:680px;max-height:calc(100vh - 30px);overflow:auto;padding:0;border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.2)}
 #dlgUpdate::backdrop{background:rgba(0,0,0,.45)}
@@ -836,9 +843,20 @@ input[type="checkbox"],input[type="radio"]{
     </div>
     <div class="import-group">
       <div class="import-group-title"><span class="import-step">2</span> Архив информационной базы</div>
-      <label>Выберите архив базы</label>
-      <input id="importFile" type="file" accept=".dt,application/octet-stream">
-      <p class="import-hint">Поддерживается восстановление данных из архива. Существующая база будет полностью перезаписана.</p>
+      <div class="update-source-tabs" role="tablist" aria-label="Источник архива базы">
+        <button class="b update-source-tab active" id="importTabComputer" type="button" role="tab" aria-selected="true" aria-controls="importPanelComputer">С компьютера</button>
+        <button class="b update-source-tab sec" id="importTabYandex" type="button" role="tab" aria-selected="false" aria-controls="importPanelYandex">С Яндекс Диска</button>
+      </div>
+      <div id="importPanelComputer" class="update-source-panel">
+        <label>Выберите архив базы (.dt)</label>
+        <input id="importFile" type="file" accept=".dt,application/octet-stream">
+      </div>
+      <div id="importPanelYandex" class="update-source-panel" hidden>
+        <label for="importYandexUrl">Публичная ссылка на файл .dt</label>
+        <input id="importYandexUrl" type="url" placeholder="https://disk.yandex.ru/d/..." autocomplete="url">
+        <button class="b sec" id="importYandexDownload" type="button" style="margin-top:9px">Скачать с Яндекс Диска</button>
+      </div>
+      <p class="import-hint">Поддерживается восстановление данных из архива .dt размером до 8 ГБ. Существующая база будет полностью перезаписана.</p>
     </div>
     <div class="import-group">
       <div class="import-group-title"><span class="import-step">3</span> Доступы (если требуются)</div>
@@ -2537,39 +2555,101 @@ $('dtOk').onclick = async () => {
   finally { $('dtOk').disabled = false; $('uploadProgress').style.display = 'none'; }
 };
 
+function currentImportTarget() {
+  return $('importNewBase').checked ? $('importNewIb').value.trim() : $('importBase').value;
+}
+function setImportSource(source) {
+  const computer = source === 'computer';
+  $('importPanelComputer').hidden = !computer;
+  $('importPanelYandex').hidden = computer;
+  $('importTabComputer').classList.toggle('active', computer);
+  $('importTabYandex').classList.toggle('active', !computer);
+  $('importTabComputer').classList.toggle('sec', !computer);
+  $('importTabYandex').classList.toggle('sec', computer);
+  $('importTabComputer').setAttribute('aria-selected', String(computer));
+  $('importTabYandex').setAttribute('aria-selected', String(!computer));
+}
+$('importTabComputer').onclick = () => setImportSource('computer');
+$('importTabYandex').onclick = () => setImportSource('yandex');
+let importYandexFile = null;
+$('importYandexDownload').onclick = async () => {
+  const url = $('importYandexUrl').value.trim();
+  const ib = currentImportTarget();
+  if (!ib || !/^[A-Za-z0-9_.-]{1,64}$/.test(ib)) {
+    $('importStatus').textContent = 'Сначала укажите имя новой базы или выберите существующую базу.';
+    return;
+  }
+  if (!url) { $('importStatus').textContent = 'Вставьте публичную ссылку на файл .dt с Яндекс Диска.'; return; }
+  const button = $('importYandexDownload');
+  button.disabled = true;
+  $('importStatus').textContent = 'Скачиваю архив .dt с Яндекс Диска на сервер…';
+  try {
+    const response = await fetch('/api/yandex_dt', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json', 'X-Token':TOKEN},
+      body: JSON.stringify({url, ib})
+    });
+    const result = await response.json();
+    if (!response.ok || result.error) throw new Error(result.error || ('HTTP ' + response.status));
+    importYandexFile = {...result, ib};
+    $('importFile').value = '';
+    $('importStatus').textContent = 'Архив скачан на сервер: ' + result.filename + ' (' + fmtSize(result.size) + '). Можно запускать импорт.';
+  } catch (e) {
+    importYandexFile = null;
+    $('importStatus').textContent = 'Ошибка скачивания: ' + e.message;
+  } finally { button.disabled = false; }
+};
+$('importFile').onchange = () => {
+  if ($('importFile').files[0]) importYandexFile = null;
+};
 $('importNewBase').onchange = () => {
   const creating = $('importNewBase').checked;
   $('importNewBaseFields').hidden = !creating;
   $('importExistingBaseFields').hidden = creating;
+  if (importYandexFile && importYandexFile.ib !== currentImportTarget()) {
+    importYandexFile = null;
+    $('importStatus').textContent = 'Целевая база изменена. Скачайте архив с Яндекс Диска заново.';
+  }
 };
-
+$('importBase').onchange = $('importNewIb').oninput = () => {
+  if (importYandexFile && importYandexFile.ib !== currentImportTarget()) {
+    importYandexFile = null;
+    $('importStatus').textContent = 'Целевая база изменена. Скачайте архив с Яндекс Диска заново.';
+  }
+};
 $('uploadImport').onclick = async () => {
   const file = $('importFile').files[0];
+  const remoteFile = importYandexFile;
   const newBase = $('importNewBase').checked;
   const ib = newBase ? $('importNewIb').value.trim() : $('importBase').value;
   const dbName = $('importNewDbName').value.trim();
-  if (!file) { $('importStatus').textContent = 'Выберите файл .dt.'; return; }
+  const filename = file ? file.name : (remoteFile && remoteFile.filename);
   if (!ib) { $('importStatus').textContent = newBase ? 'Укажите имя новой информационной базы.' : 'Выберите существующую информационную базу.'; return; }
   if (!/^[A-Za-z0-9_.-]{1,64}$/.test(ib)) { $('importStatus').textContent = 'Имя ИБ: 1–64 символа, латиница, цифры, точка, дефис или подчёркивание.'; return; }
-  if (newBase && !/\.dt$/i.test(file.name)) { $('importStatus').textContent = 'Создать новую базу можно только из файла .dt.'; return; }
-  if (!/\.dt$/i.test(file.name)) { $('importStatus').textContent = 'Поддерживается только файл .dt.'; return; }
+  if (!filename) { $('importStatus').textContent = 'Выберите файл с компьютера или скачайте архив с Яндекс Диска.'; return; }
+  if (!file && remoteFile && remoteFile.ib !== ib) { importYandexFile = null; $('importStatus').textContent = 'Архив был скачан для другой базы. Скачайте его заново.'; return; }
+  if (!/\.dt$/i.test(filename)) { $('importStatus').textContent = 'Поддерживается только файл .dt.'; return; }
   if (newBase && dbName && !/^[A-Za-z0-9_.-]{1,63}$/.test(dbName)) { $('importStatus').textContent = 'Имя PostgreSQL: 1–63 допустимых символа.'; return; }
   const dbUser = $('importDbUser').value.trim(), dbPwd = $('importDbPwd').value;
   if (newBase && (!!dbUser !== !!dbPwd)) { $('importStatus').textContent = 'Для отдельного пользователя PostgreSQL укажите и логин, и пароль; иначе оставьте оба поля пустыми для использования .env.'; return; }
-  if (file.size <= 0) { $('importStatus').textContent = 'Выбранный файл пуст.'; return; }
+  if (file && file.size <= 0) { $('importStatus').textContent = 'Выбранный файл пуст.'; return; }
+  if (file && file.size > 8 * 1024 * 1024 * 1024) { $('importStatus').textContent = 'Размер файла .dt не должен превышать 8 ГБ.'; return; }
   $('uploadImport').disabled = true;
-  $('importStatus').textContent = 'Загружаю ' + file.name + ' (' + fmtSize(file.size) + ')…';
+  $('importStatus').textContent = file
+    ? 'Загружаю ' + file.name + ' (' + fmtSize(file.size) + ')…'
+    : 'Архив уже находится на сервере. Запускаю импорт…';
   try {
-    const result = await uploadFileWithProgress(file, 'import', ib);
-    $('importStatus').textContent = 'Файл загружен (100%): ' + (result.path || result.filename) + '. Запускаю импорт в базу ' + ib + '…';
+    const result = file ? await uploadFileWithProgress(file, 'import', ib) : remoteFile;
+    $('importStatus').textContent = 'Файл готов: ' + (result.path || result.filename) + '. Запускаю импорт в базу ' + ib + '…';
     await runAction({action:'import_file', ib, filename:result.filename, new_base:newBase,
                      db_name:newBase ? dbName : '',
                      user:$('importUser').value, pwd:$('importPwd').value,
                      db_user:dbUser, db_pwd:dbPwd});
     $('importFile').value = '';
+    importYandexFile = null;
     $('dlgImport').close();
   } catch (e) { $('importStatus').textContent = 'Ошибка: ' + e.message; }
-  finally { $('uploadImport').disabled = false; $('uploadProgress').style.display = 'none'; }
+  finally { $('uploadImport').disabled = false; $('importProgress').style.display = 'none'; }
 };
 
 
