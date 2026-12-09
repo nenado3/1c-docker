@@ -30,7 +30,7 @@ if command -v systemctl >/dev/null 2>&1 && systemctl cat "$SERVICE" >/dev/null 2
   URL=""
   for _ in {1..30}; do
     URL="$(journalctl -u "$SERVICE" -o cat --no-pager 2>/dev/null \
-      | grep -Eo 'http://127\\.0\\.0\\.1:[0-9]+/\\?token=[^[:space:]]+' \
+      | grep -Eo 'http://127\.0\.0\.1:[0-9]+/\?token=[^[:space:]]+' \
       | tail -n 1 || true)"
     [[ -n "$URL" ]] && break
     sleep 1
