@@ -1039,10 +1039,10 @@ function conLine(t) { const o = $('conOut'); o.appendChild(document.createTextNo
 async function runAction(body) {
   const r = await api('/api/action', body);
   if (r.error) { conLine('ОШИБКА: ' + r.error); return; }
-  followJob(r.job);
+  followJob(r.job, body);
 }
 
-function followJob(id) {
+function followJob(id, actionBody) {
   consoleHeadersCleared = false;
   if (polling) clearInterval(polling);
   let since = 0;
@@ -1063,7 +1063,17 @@ function followJob(id) {
     }
     j.lines.forEach(conLine); since = j.next;
     $('console').style.borderTopColor = j.status === 'error' ? 'var(--bad)' : (j.status === 'done' ? 'var(--ok)' : 'var(--line)');
-    if (j.status !== 'running') { clearInterval(polling); polling = null; loadTab(curTab); }
+    if (j.status !== 'running') {
+      clearInterval(polling); polling = null;
+      if (j.status === 'done' && actionBody?.action === 'infobase_sessions_lock') {
+        try {
+          const states = JSON.parse(localStorage.getItem('oneCInfobaseLockStates') || '{}');
+          states[actionBody.id] = !!actionBody.locked;
+          localStorage.setItem('oneCInfobaseLockStates', JSON.stringify(states));
+        } catch (e) {}
+      }
+      loadTab(curTab);
+    }
   };
   tick(); polling = setInterval(tick, 1000);
 }
@@ -1320,7 +1330,10 @@ async function loadBases() {
       ? '<button type="button" class="b green" data-open-web="' + esc(publicationUrl) +
         '" title="Открыть публикацию по HTTP: ' + esc(publicationUrl) + '">Открыть веб</button>'
       : '';
-    const sessionsDenied = ['on', 'yes', 'true', '1'].includes(String(i['sessions-deny'] || '').toLowerCase());
+    const savedLockState = JSON.parse(localStorage.getItem('oneCInfobaseLockStates') || '{}');
+    const sessionsDenied = Object.prototype.hasOwnProperty.call(savedLockState, i.infobase)
+      ? !!savedLockState[i.infobase]
+      : ['on', 'yes', 'true', '1'].includes(String(i['sessions-deny'] || '').toLowerCase());
     const lockAction = '<button class="b ' + (sessionsDenied ? 'sec' : 'red') + '" data-base-lock="' + esc(i.infobase) +
       '" data-base-name="' + esc(i.name) + '" data-locked="' + (!sessionsDenied) + '">' +
       (sessionsDenied ? 'Разблокировать базу' : 'Заблокировать базу') + '</button>';
