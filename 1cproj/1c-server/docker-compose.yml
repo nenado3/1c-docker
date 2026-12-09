@@ -6,6 +6,11 @@ services:
         BASE_IMAGE: ${POSTGRES_BASE_IMAGE:-ubuntu:26.04}
     container_name: onec-postgres
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "200m"
+        max-file: "1"
     mem_limit: ${POSTGRES_MEMORY_LIMIT:-0}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -31,6 +36,11 @@ services:
     container_name: onec-server
     hostname: onec-server
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "200m"
+        max-file: "1"
     mem_limit: ${SERVER_MEMORY_LIMIT:-0}
     stop_grace_period: 2m
     ports:
