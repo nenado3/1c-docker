@@ -48,6 +48,69 @@ def dk(*args, timeout=40):
                           errors="replace", timeout=timeout)
 
 
+# ---------------- hourly container history ----------------
+container_history_lock = threading.Lock()
+CONTAINER_HISTORY_FILE = os.path.join(HERE, "container_stats_history.json")
+
+
+def collect_container_stats():
+    r = dk("stats", "--no-stream", "--format",
+           "{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}|{{.MemPerc}}|{{.NetIO}}|{{.BlockIO}}")
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout).strip() or "не удалось получить статистику контейнеров")
+
+    def percent(value):
+        try:
+            return float(value.strip().rstrip("%"))
+        except (TypeError, ValueError):
+            return None
+
+    items = []
+    for line in r.stdout.splitlines():
+        parts = line.split("|")
+        if len(parts) != 6 or parts[0] not in CONTAINERS:
+            continue
+        items.append({"name": parts[0], "cpu": percent(parts[1]),
+                      "memory": parts[2].strip(), "memory_percent": percent(parts[3]),
+                      "network": parts[4].strip(), "block": parts[5].strip()})
+    return sorted(items, key=lambda x: x["name"])
+
+
+def save_container_history():
+    now = datetime.now().astimezone()
+    record = {"timestamp": now.isoformat(timespec="seconds"),
+              "date": now.date().isoformat(), "items": collect_container_stats()}
+    with container_history_lock:
+        records = []
+        try:
+            with open(CONTAINER_HISTORY_FILE, encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, list):
+                    records = data
+        except (OSError, ValueError):
+            pass
+        records = [x for x in records if isinstance(x, dict)
+                   and x.get("date", "") >= (now.date() - timedelta(days=180)).isoformat()]
+        records = [x for x in records if x.get("timestamp") != record["timestamp"]]
+        records.append(record)
+        records.sort(key=lambda x: x.get("timestamp", ""))
+        tmp = CONTAINER_HISTORY_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(records, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, CONTAINER_HISTORY_FILE)
+
+
+def hourly_container_history_loop():
+    while True:
+        now = datetime.now().astimezone()
+        next_hour = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        time.sleep(max(1, (next_hour - now).total_seconds()))
+        try:
+            save_container_history()
+        except Exception as e:
+            print("Не удалось сохранить часовую статистику контейнеров: %s" % e, file=sys.stderr)
+
+
 def server_lan_ip():
     """Определяет IPv4-адрес сервера для ссылок на веб-публикации."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -1680,31 +1743,21 @@ def api_get(path, q):
                               "image": d.get("Image", ""), "ports": d.get("Ports", "")})
         return {"containers": sorted(items, key=lambda x: x["name"])}
     if path == "/api/container_stats":
-        # Docker сам рассчитывает CPU% по разнице счётчиков; память и I/O
-        # снимаются одним коротким запросом без запуска постоянного демона.
-        r = dk("stats", "--no-stream", "--format",
-               "{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}|{{.MemPerc}}|{{.NetIO}}|{{.BlockIO}}")
-        if r.returncode != 0:
-            raise ValueError((r.stderr or r.stdout).strip() or "не удалось получить статистику контейнеров")
-        items = []
-        for line in r.stdout.splitlines():
-            parts = line.split("|")
-            if len(parts) != 6 or parts[0] not in CONTAINERS:
-                continue
-            def percent(value):
-                try:
-                    return float(value.strip().rstrip("%"))
-                except (TypeError, ValueError):
-                    return None
-            items.append({
-                "name": parts[0],
-                "cpu": percent(parts[1]),
-                "memory": parts[2].strip(),
-                "memory_percent": percent(parts[3]),
-                "network": parts[4].strip(),
-                "block": parts[5].strip()
-            })
-        return {"items": sorted(items, key=lambda x: x["name"])}
+        return {"items": collect_container_stats()}
+    if path == "/api/container_history":
+        day = q.get("date", [""])[0]
+        try:
+            datetime.strptime(day, "%Y-%m-%d")
+        except ValueError:
+            raise ValueError("укажите дату в формате ГГГГ-ММ-ДД")
+        with container_history_lock:
+            try:
+                with open(CONTAINER_HISTORY_FILE, encoding="utf-8") as f:
+                    records = json.load(f)
+            except (OSError, ValueError):
+                records = []
+        return {"date": day, "records": [x for x in records
+                if isinstance(x, dict) and x.get("date") == day]}
     if path == "/api/memory":
         env = read_env(cfg["server_dir"])
         limit = (env.get("SERVER_MEMORY_LIMIT") or "0").strip()
@@ -2107,6 +2160,7 @@ def main():
     migrate_legacy_backups()
     threading.Thread(target=automatic_backup_loop, daemon=True, name="automatic-backups").start()
     threading.Thread(target=automatic_update_loop, daemon=True, name="automatic-updates").start()
+    threading.Thread(target=hourly_container_history_loop, daemon=True, name="container-history").start()
     try:
         srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
     except OSError as e:
