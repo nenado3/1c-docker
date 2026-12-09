@@ -488,6 +488,11 @@ input[type="checkbox"],input[type="radio"]{
     <p class="mut">Лимит хранится в <span class="mono">1c-server/.env</span> (SERVER_MEMORY_LIMIT) и применяется пересозданием контейнера onec-server: сервер 1С перезапустится, активные сеансы завершатся. 0 — без лимита (по умолчанию).</p>
     <h2>Загрузка контейнеров</h2>
     <div id="containerStatsSummary" class="container-summary"><span class="mut">Сбор статистики…</span></div>
+    <div class="row" style="margin-top:14px">
+      <label for="containerHistoryDate" style="margin:0">История за дату:</label>
+      <input id="containerHistoryDate" type="date" style="min-width:170px">
+    </div>
+    <p id="containerHistoryStatus" class="mut">Часовая история загрузки CPU и RAM контейнеров.</p>
     <div class="container-monitor">
       <div class="monitor-card">
         <h3>Процессор (CPU), %</h3>
@@ -500,7 +505,7 @@ input[type="checkbox"],input[type="radio"]{
         <div id="containerMemoryLegend" class="monitor-legend"></div>
       </div>
     </div>
-    <p class="mut">Графики обновляются автоматически раз в 15 секунд и показывают историю с момента открытия вкладки. CPU может превышать 100% при использовании нескольких ядер.</p>
+    <p class="mut">Текущие показатели обновляются автоматически. Исторические графики строятся по часовым замерам; CPU может превышать 100% при использовании нескольких ядер.</p>
     <table><thead><tr><th>Контейнер</th><th>Состояние</th><th>Статус</th><th>Порты</th><th>Действия</th></tr></thead>
       <tbody id="cBody"><tr><td colspan="5" class="mut">Загрузка…</td></tr></tbody></table>
     <h2 id="logsTitle" style="display:none"></h2>
@@ -1093,8 +1098,11 @@ function drawContainerChart(canvasId, legendId, metric, fixedMax) {
     ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(width - right, y); ctx.stroke();
     ctx.fillText(String(Math.round(maxValue * (4 - i) / 4)), left - 6, y + 4);
   }
-  ctx.textAlign = 'left';
-  ctx.fillText('сейчас', width - right - 34, height - 5);
+  ctx.textAlign = 'center';
+  for (let hour = 0; hour <= 24; hour += 6) {
+    const x = left + plotW * hour / 24;
+    ctx.fillText(String(hour).padStart(2, '0') + ':00', x, height - 5);
+  }
   const names = [...new Set(containerSamples.flatMap(sample => sample.items.map(item => item.name)))];
   legend.innerHTML = names.map((name, index) => '<span><i class="monitor-dot" style="background:' +
     containerChartColors[index % containerChartColors.length] + '"></i>' + esc(name) + '</span>').join('');
@@ -1102,11 +1110,11 @@ function drawContainerChart(canvasId, legendId, metric, fixedMax) {
     const color = containerChartColors[index % containerChartColors.length];
     ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
     let started = false;
-    containerSamples.forEach((sample, sampleIndex) => {
+    containerSamples.forEach(sample => {
       const item = sample.items.find(x => x.name === name);
       const value = item && Number.isFinite(item[metric]) ? item[metric] : null;
       if (value === null) { started = false; return; }
-      const x = left + (containerSamples.length <= 1 ? plotW : plotW * sampleIndex / (containerSamples.length - 1));
+      const x = left + plotW * sample.hour / 24;
       const y = top + plotH * (1 - Math.min(maxValue, Math.max(0, value)) / maxValue);
       if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
     });
@@ -1124,8 +1132,26 @@ async function loadContainerMetrics() {
     (Number.isFinite(item.cpu) ? item.cpu.toFixed(1) + '%' : '—') + ' · RAM ' +
     esc(item.memory || '—') + (Number.isFinite(item.memory_percent) ? ' (' + item.memory_percent.toFixed(1) + '%)' : '') +
     '</span>').join('') : '<span class="mut">Запущенных контейнеров для сбора статистики нет.</span>';
-  containerSamples.push({time: Date.now(), items});
-  if (containerSamples.length > containerSampleLimit) containerSamples.shift();
+}
+
+async function loadContainerHistory() {
+  const date = $('containerHistoryDate').value;
+  if (!date) return;
+  const status = $('containerHistoryStatus');
+  const r = await api('/api/container_history?date=' + encodeURIComponent(date));
+  if (r.error) { status.textContent = 'Не удалось загрузить историю: ' + r.error; containerSamples.splice(0); }
+  else {
+    const byHour = new Map((r.records || []).map(record => {
+      const hour = new Date(record.timestamp).getHours();
+      return [hour, record.items || []];
+    }));
+    containerSamples.splice(0, containerSamples.length,
+      ...Array.from({length:24}, (_, hour) => ({hour, items:byHour.get(hour) || []})));
+    const count = (r.records || []).length;
+    status.textContent = count
+      ? 'Записей за ' + date.split('-').reverse().join('.') + ': ' + count + ' из 24 часовых замеров.'
+      : 'За эту дату записей нет. История начнёт накапливаться после ближайшего полного часа.';
+  }
   drawContainerChart('containerCpuChart', 'containerCpuLegend', 'cpu', null);
   drawContainerChart('containerMemoryChart', 'containerMemoryLegend', 'memory_percent', 100);
 }
@@ -1787,7 +1813,7 @@ async function saveSettings() {
 }
 
 function loadTab(t) {
-  if (t === 'containers') { loadContainers().then(loadLogs); loadMemory(); loadContainerMetrics(); loadContainerBases(); }
+  if (t === 'containers') { loadContainers().then(loadLogs); loadMemory(); loadContainerMetrics(); loadContainerHistory(); }
   else if (t === 'bases') loadBases();
   else if (t === 'pg') loadPg();
   else if (t === 'automation') { loadBackupSchedule(); loadWeeklyUpdateSchedule(); loadAutomationList(); }
@@ -1797,6 +1823,8 @@ function loadTab(t) {
 }
 
 async function init() {
+  const historyDate = $('containerHistoryDate');
+  if (historyDate) { historyDate.value = new Date().toLocaleDateString('en-CA'); historyDate.addEventListener('change', loadContainerHistory); }
   const s = await api('/api/status');
   state = s;
   const b = $('dockerBadge');
