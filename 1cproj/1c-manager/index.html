@@ -1348,8 +1348,12 @@ async function loadBases() {
     $('sBody').innerHTML = [...groups.entries()]
       .sort((a,b) => a[0].localeCompare(b[0], 'ru'))
       .map(([base, rows]) => {
+        const userSessions = rows.filter(x => String(x['app-id'] || '') !== 'BackgroundJob');
+        const kickAllButton = baseId && userSessions.length
+          ? '<button class="b red" data-kill-base="' + esc(baseId) + '" data-base-name="' + esc(base) + '">Выкинуть пользователей (' + userSessions.length + ')</button>'
+          : '';
         return '<tr class="session-group"><td colspan="6"><b>' + esc(base) + '</b><span class="mut"> · ' + rows.length + ' ' +
-        (rows.length === 1 ? 'сеанс' : rows.length < 5 ? 'сеанса' : 'сеансов') + '</span></td></tr>' +
+        (rows.length === 1 ? 'сеанс' : rows.length < 5 ? 'сеанса' : 'сеансов') + '</span> ' + kickAllButton + '</td></tr>' +
         rows.map(x => {
           const status = sessionStatus(x);
           const clientIp = x['client-ip'] || x['client_ip'] || '';
@@ -1935,6 +1939,33 @@ document.addEventListener('click', async e => {
     $('dropPwd').value = '';
     $('dlgDrop').dataset.id = t.dataset.drop;
     $('dlgDrop').showModal();
+    return;
+  }
+  if (t.dataset.killBase) {
+    const baseId = t.dataset.killBase;
+    const baseName = t.dataset.baseName || 'выбранной базы';
+    let latest;
+    try {
+      latest = await api('/api/sessions');
+    } catch (e) {
+      conLine('ОШИБКА: не удалось обновить список сеансов: ' + e.message);
+      return;
+    }
+    if (latest.error) {
+      conLine('ОШИБКА: не удалось обновить список сеансов: ' + latest.error);
+      return;
+    }
+    const sessions = (latest.items || []).filter(x =>
+      x.infobase === baseId && String(x['app-id'] || '') !== 'BackgroundJob' && x.session
+    );
+    if (!sessions.length) {
+      conLine('В базе «' + baseName + '» сейчас нет пользовательских сеансов.');
+      await loadBases();
+      return;
+    }
+    if (!confirm('Выкинуть всех ' + sessions.length + ' пользователей из базы «' + baseName + '»?\\n\\nТекущая работа пользователей будет прервана, несохранённые данные могут быть потеряны. Фоновые задания 1С не затрагиваются.')) return;
+    await runAction({action:'session_kill_many', ids:sessions.map(x => x.session)});
+    await loadBases();
     return;
   }
   if (t.dataset.kill) { if (confirm('Завершить сеанс?')) runAction({action: 'session_kill', id: t.dataset.kill}); return; }
