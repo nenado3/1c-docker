@@ -80,6 +80,14 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .settings-actions .b{min-height:40px;padding:8px 16px;border-radius:9px}
 .settings-footnote{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;margin:0 0 18px;border:1px solid color-mix(in srgb,var(--warn) 35%,var(--line));border-radius:10px;background:color-mix(in srgb,var(--warn) 6%,var(--bg));color:var(--mut);font-size:12px;line-height:1.55}
 .settings-footnote strong{color:var(--fg)}
+#dlgBaseLock{width:min(460px,calc(100vw - 28px));max-width:460px;padding:0;overflow:hidden;border:1px solid var(--line);border-radius:16px;box-shadow:0 24px 80px rgba(0,0,0,.3)}
+#dlgBaseLock::backdrop{background:rgba(0,0,0,.55);backdrop-filter:blur(3px)}
+#dlgBaseLock .base-lock-head{padding:19px 22px;border-bottom:1px solid var(--line);background:var(--card)}
+#dlgBaseLock .base-lock-head h3{margin:0;font-size:18px}
+#dlgBaseLock .base-lock-body{display:grid;gap:10px;padding:19px 22px}
+#dlgBaseLock .base-lock-body input{display:block;width:100%;min-width:0;min-height:42px;margin-top:5px}
+#dlgBaseLock .base-lock-actions{display:flex;justify-content:flex-end;gap:8px;padding:0 22px 20px}
+#dlgBaseLock .base-lock-actions .b{margin:0}
 #dlgBackupSchedule{width:min(700px,calc(100vw - 28px));max-width:700px;max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid var(--line);border-radius:20px;background:var(--bg);color:var(--fg);box-shadow:0 28px 90px rgba(0,0,0,.32)}
 #dlgBackupSchedule::backdrop{background:rgba(8,14,28,.62);backdrop-filter:blur(4px)}
 #dlgBackupSchedule .backup-dialog-head{position:sticky;top:0;z-index:3;display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:23px 25px 21px;border-bottom:1px solid var(--line);background:var(--card)}
@@ -929,6 +937,20 @@ input[type="checkbox"],input[type="radio"]{
   <label>Пароль</label><input id="dPwd" type="password">
   <div class="row"><button class="b" id="dOk">Выгрузить</button><button class="b sec" id="dCancel">Отмена</button></div>
 </dialog>
+<dialog id="dlgBaseLock" aria-labelledby="baseLockTitle">
+  <div class="base-lock-head"><h3 id="baseLockTitle">Блокировка базы 1С</h3></div>
+  <div class="base-lock-body">
+    <div class="mut" id="baseLockDescription">Укажите учётные данные администратора выбранной базы.</div>
+    <div><label for="baseLockUser">Пользователь 1С с правами администратора базы</label><input id="baseLockUser" autocomplete="username" placeholder="Администратор"></div>
+    <div><label for="baseLockPassword">Пароль пользователя 1С</label><input id="baseLockPassword" type="password" autocomplete="current-password"></div>
+    <div class="mut" style="font-size:12px">Учётные данные используются только для этой операции и не сохраняются.</div>
+    <div id="baseLockStatus" class="mut" role="status" aria-live="polite"></div>
+  </div>
+  <div class="base-lock-actions">
+    <button class="b sec" id="baseLockCancel" type="button">Отмена</button>
+    <button class="b" id="baseLockSubmit" type="button">Продолжить</button>
+  </div>
+</dialog>
 <dialog id="dlgDrop">
   <h3 style="margin-top:0">Удаление информационной базы</h3>
   <label>База</label><input id="dropName" readonly>
@@ -1334,7 +1356,7 @@ async function loadBases() {
     const sessionsDenied = Object.prototype.hasOwnProperty.call(savedLockState, i.infobase)
       ? !!savedLockState[i.infobase]
       : ['on', 'yes', 'true', '1'].includes(String(i['sessions-deny'] || '').toLowerCase());
-    const lockAction = '<button class="b ' + (sessionsDenied ? 'sec' : 'red') + '" data-base-lock="' + esc(i.infobase) +
+    const lockAction = '<button class="b ' + (sessionsDenied ? 'green' : 'red') + '" data-base-lock="' + esc(i.infobase) +
       '" data-base-name="' + esc(i.name) + '" data-locked="' + (!sessionsDenied) + '">' +
       (sessionsDenied ? 'Разблокировать базу' : 'Заблокировать базу') + '</button>';
     return '<tr><td><b>' + esc(i.name) + '</b></td><td class="mono">' + esc(i.infobase) + '</td><td>' + esc(i.descr || '') +
@@ -1961,14 +1983,18 @@ document.addEventListener('click', async e => {
   }
   if (t.dataset.baseLock) {
     const locked = t.dataset.locked === 'true';
-    const baseName = t.dataset.baseName || 'выбранной базы';
-    const ibUser = prompt('Введите пользователя 1С с правами администратора базы «' + baseName + '»:');
-    if (ibUser === null || !ibUser.trim()) return;
-    const ibPwd = prompt('Введите пароль пользователя 1С:');
-    if (ibPwd === null) return;
-    if (!confirm((locked ? 'Заблокировать' : 'Разблокировать') + ' базу «' + baseName + '»? ' +
-      (locked ? 'Новые подключения и регламентные задания будут запрещены.' : 'Новые подключения и регламентные задания снова будут разрешены.'))) return;
-    runAction({action:'infobase_sessions_lock', id:t.dataset.baseLock, ib_user:ibUser.trim(), ib_pwd:ibPwd, locked});
+    const dlg = $('dlgBaseLock');
+    dlg.dataset.id = t.dataset.baseLock;
+    dlg.dataset.name = t.dataset.baseName || 'выбранной базы';
+    dlg.dataset.locked = String(locked);
+    $('baseLockTitle').textContent = locked ? 'Заблокировать базу 1С' : 'Разблокировать базу 1С';
+    $('baseLockDescription').textContent = (locked ? 'Будут запрещены новые подключения и регламентные задания базы «' : 'Будут снова разрешены новые подключения и регламентные задания базы «') + dlg.dataset.name + '».';
+    $('baseLockUser').value = '';
+    $('baseLockPassword').value = '';
+    $('baseLockStatus').textContent = '';
+    $('baseLockSubmit').textContent = locked ? 'Заблокировать базу' : 'Разблокировать базу';
+    $('baseLockSubmit').className = 'b ' + (locked ? 'red' : 'green');
+    dlg.showModal();
     return;
   }
   if (t.dataset.killBase) {
@@ -2344,6 +2370,19 @@ $('dOk').onclick = async () => {
     $('dlgDump').close();
     runAction({action: 'backup_dt', ib: $('dName').value, user: $('dUser').value, pwd: $('dPwd').value});
   }
+};
+$('baseLockCancel').onclick = () => { $('baseLockPassword').value = ''; $('dlgBaseLock').close(); };
+$('dlgBaseLock').addEventListener('click', e => { if (e.target === $('dlgBaseLock')) $('dlgBaseLock').close(); });
+$('baseLockSubmit').onclick = () => {
+  const ibUser = $('baseLockUser').value.trim(), ibPwd = $('baseLockPassword').value;
+  if (!ibUser || !ibPwd) { $('baseLockStatus').textContent = 'Укажите пользователя 1С и пароль.'; return; }
+  const locked = $('dlgBaseLock').dataset.locked === 'true';
+  const baseName = $('dlgBaseLock').dataset.name || 'выбранной базы';
+  if (!confirm((locked ? 'Заблокировать' : 'Разблокировать') + ' базу «' + baseName + '»?')) return;
+  const body = {action:'infobase_sessions_lock', id:$('dlgBaseLock').dataset.id, ib_user:ibUser, ib_pwd:ibPwd, locked};
+  $('baseLockPassword').value = '';
+  $('dlgBaseLock').close();
+  runAction(body);
 };
 $('dropCancel').onclick = () => { $('dropPwd').value = ''; $('dlgDrop').close(); };
 $('dropOk').onclick = () => {
