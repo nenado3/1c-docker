@@ -24,6 +24,8 @@ fi
 
 mkdir -p "$DESKTOP_DIR"
 LAUNCHER="$DESKTOP_DIR/1С Docker.desktop"
+# Удаляем ярлык старого формата, который запускал отдельный экземпляр панели.
+rm -f "$DESKTOP_DIR/Менеджер 1С.desktop"
 
 # Экранирование пути для поля Exec в Desktop Entry.
 ESCAPED_GUI="${GUI_SCRIPT//\\/\\\\}"
