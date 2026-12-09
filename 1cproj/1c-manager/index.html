@@ -1142,7 +1142,7 @@ async function loadContainerHistory() {
   if (r.error) { status.textContent = 'Не удалось загрузить историю: ' + r.error; containerSamples.splice(0); }
   else {
     const byHour = new Map((r.records || []).map(record => {
-      const hour = new Date(record.timestamp).getHours();
+      const hour = Number(String(record.timestamp || '').slice(11, 13));
       return [hour, record.items || []];
     }));
     containerSamples.splice(0, containerSamples.length,
@@ -1824,7 +1824,7 @@ function loadTab(t) {
 
 async function init() {
   const historyDate = $('containerHistoryDate');
-  if (historyDate) { historyDate.value = new Date().toLocaleDateString('en-CA'); historyDate.addEventListener('change', loadContainerHistory); }
+  if (historyDate) { const now = new Date(); historyDate.value = [now.getFullYear(), String(now.getMonth()+1).padStart(2,'0'), String(now.getDate()).padStart(2,'0')].join('-'); historyDate.addEventListener('change', loadContainerHistory); }
   const s = await api('/api/status');
   state = s;
   const b = $('dockerBadge');
