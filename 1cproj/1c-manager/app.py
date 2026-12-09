@@ -777,7 +777,7 @@ def do_action(body):
                     (shlex.quote(i), shlex.quote(ib_user), shlex.quote(ib_pwd), state, state,
                      ' --denied-message=' + shlex.quote(message) if locked else '')]
         return run_job(("Блокировка" if locked else "Разблокировка") + " информационной базы",
-                       cfg["docker"] + ["exec", "onec-server", "bash", "-lc", "\\n".join(commands)])
+                       cfg["docker"] + ["exec", "onec-server", "bash", "-lc", "; ".join(commands)])
     if a == "session_kill":
         return rac_job("Завершение сеанса", "kill", need(body, "id", UUID_RE))
     if a == "session_kill_many":
