@@ -489,10 +489,12 @@ input[type="checkbox"],input[type="radio"]{
     <h2>Загрузка контейнеров</h2>
     <div id="containerStatsSummary" class="container-summary"><span class="mut">Сбор статистики…</span></div>
     <div class="row" style="margin-top:14px">
-      <label for="containerHistoryDate" style="margin:0">История за дату:</label>
+      <label for="containerHistoryDate" style="margin:0">Дата:</label>
       <input id="containerHistoryDate" type="date" style="min-width:170px">
+      <button class="b" id="showContainerHistory" type="button">Показать график за дату</button>
+      <button class="b sec" id="resetContainerHistory" type="button">Сбросить</button>
     </div>
-    <p id="containerHistoryStatus" class="mut">Часовая история загрузки CPU и RAM контейнеров.</p>
+    <p id="containerHistoryStatus" class="mut">Динамический график обновляется каждые 15 секунд. Для просмотра истории выберите дату и нажмите «Показать график за дату».</p>
     <div class="container-monitor">
       <div class="monitor-card">
         <h3>Процессор (CPU), %</h3>
@@ -505,7 +507,7 @@ input[type="checkbox"],input[type="radio"]{
         <div id="containerMemoryLegend" class="monitor-legend"></div>
       </div>
     </div>
-    <p class="mut">Текущие показатели обновляются автоматически. Исторические графики строятся по часовым замерам; CPU может превышать 100% при использовании нескольких ядер.</p>
+    <p class="mut">Динамический график показывает последние 10 минут с шагом 15 секунд. Исторический график за выбранную дату использует часовые замеры. CPU может превышать 100% при использовании нескольких ядер.</p>
     <table><thead><tr><th>Контейнер</th><th>Состояние</th><th>Статус</th><th>Порты</th><th>Действия</th></tr></thead>
       <tbody id="cBody"><tr><td colspan="5" class="mut">Загрузка…</td></tr></tbody></table>
     <h2 id="logsTitle" style="display:none"></h2>
@@ -1072,6 +1074,8 @@ function stateBadge(s) {
 }
 
 const containerSamples = [];
+const containerLiveSamples = [];
+let containerChartMode = 'live';
 const containerChartColors = ['#2563eb', '#16a34a', '#d97706', '#9333ea'];
 const containerSampleLimit = 40;
 
@@ -1099,9 +1103,19 @@ function drawContainerChart(canvasId, legendId, metric, fixedMax) {
     ctx.fillText(String(Math.round(maxValue * (4 - i) / 4)), left - 6, y + 4);
   }
   ctx.textAlign = 'center';
-  for (let hour = 0; hour <= 24; hour += 6) {
-    const x = left + plotW * hour / 24;
-    ctx.fillText(String(hour).padStart(2, '0') + ':00', x, height - 5);
+  if (containerChartMode === 'history') {
+    for (let hour = 0; hour <= 24; hour += 6) {
+      const x = left + plotW * hour / 24;
+      ctx.fillText(String(hour).padStart(2, '0') + ':00', x, height - 5);
+    }
+  } else {
+    const last = containerSamples.length - 1;
+    [0, Math.floor(last / 3), Math.floor(last * 2 / 3), last].forEach(index => {
+      if (index < 0) return;
+      const sample = containerSamples[index];
+      const x = left + plotW * (last > 0 ? index / last : 1);
+      ctx.fillText(sample.label || '', x, height - 5);
+    });
   }
   const names = [...new Set(containerSamples.flatMap(sample => sample.items.map(item => item.name)))];
   legend.innerHTML = names.map((name, index) => '<span><i class="monitor-dot" style="background:' +
@@ -1114,7 +1128,10 @@ function drawContainerChart(canvasId, legendId, metric, fixedMax) {
       const item = sample.items.find(x => x.name === name);
       const value = item && Number.isFinite(item[metric]) ? item[metric] : null;
       if (value === null) { started = false; return; }
-      const x = left + plotW * sample.hour / 24;
+      const sampleIndex = containerSamples.indexOf(sample);
+      const x = containerChartMode === 'history'
+        ? left + plotW * sample.hour / 24
+        : left + plotW * (containerSamples.length > 1 ? sampleIndex / (containerSamples.length - 1) : 1);
       const y = top + plotH * (1 - Math.min(maxValue, Math.max(0, value)) / maxValue);
       if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
     });
@@ -1132,11 +1149,23 @@ async function loadContainerMetrics() {
     (Number.isFinite(item.cpu) ? item.cpu.toFixed(1) + '%' : '—') + ' · RAM ' +
     esc(item.memory || '—') + (Number.isFinite(item.memory_percent) ? ' (' + item.memory_percent.toFixed(1) + '%)' : '') +
     '</span>').join('') : '<span class="mut">Запущенных контейнеров для сбора статистики нет.</span>';
+
+  if (containerChartMode === 'live') {
+    const label = new Date().toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+    containerLiveSamples.push({label, items});
+    if (containerLiveSamples.length > containerSampleLimit) containerLiveSamples.shift();
+    containerSamples.splice(0, containerSamples.length, ...containerLiveSamples);
+    $('containerHistoryStatus').textContent = 'Динамика за последние ' +
+      Math.max(0, (containerLiveSamples.length - 1) * 15) + ' сек. · обновление каждые 15 секунд.';
+    drawContainerChart('containerCpuChart', 'containerCpuLegend', 'cpu', null);
+    drawContainerChart('containerMemoryChart', 'containerMemoryLegend', 'memory_percent', 100);
+  }
 }
 
 async function loadContainerHistory() {
   const date = $('containerHistoryDate').value;
-  if (!date) return;
+  if (!date) { $('containerHistoryStatus').textContent = 'Сначала выберите дату.'; return; }
+  containerChartMode = 'history';
   const status = $('containerHistoryStatus');
   const r = await api('/api/container_history?date=' + encodeURIComponent(date));
   if (r.error) { status.textContent = 'Не удалось загрузить историю: ' + r.error; containerSamples.splice(0); }
@@ -1149,11 +1178,20 @@ async function loadContainerHistory() {
       ...Array.from({length:24}, (_, hour) => ({hour, items:byHour.get(hour) || []})));
     const count = (r.records || []).length;
     status.textContent = count
-      ? 'Записей за ' + date.split('-').reverse().join('.') + ': ' + count + ' из 24 часовых замеров.'
+      ? 'История за ' + date.split('-').reverse().join('.') + ': ' + count + ' из 24 часовых замеров.'
       : 'За эту дату записей нет. История начнёт накапливаться после ближайшего полного часа.';
   }
   drawContainerChart('containerCpuChart', 'containerCpuLegend', 'cpu', null);
   drawContainerChart('containerMemoryChart', 'containerMemoryLegend', 'memory_percent', 100);
+}
+
+function resetContainerHistory() {
+  containerChartMode = 'live';
+  containerSamples.splice(0, containerSamples.length, ...containerLiveSamples);
+  $('containerHistoryStatus').textContent = 'Возврат к динамическому графику. Обновление каждые 15 секунд.';
+  drawContainerChart('containerCpuChart', 'containerCpuLegend', 'cpu', null);
+  drawContainerChart('containerMemoryChart', 'containerMemoryLegend', 'memory_percent', 100);
+  loadContainerMetrics();
 }
 
 async function loadContainerBases() {
@@ -1813,7 +1851,7 @@ async function saveSettings() {
 }
 
 function loadTab(t) {
-  if (t === 'containers') { loadContainers().then(loadLogs); loadMemory(); loadContainerMetrics(); loadContainerHistory(); }
+  if (t === 'containers') { loadContainers().then(loadLogs); loadMemory(); loadContainerMetrics(); }
   else if (t === 'bases') loadBases();
   else if (t === 'pg') loadPg();
   else if (t === 'automation') { loadBackupSchedule(); loadWeeklyUpdateSchedule(); loadAutomationList(); }
@@ -1824,7 +1862,15 @@ function loadTab(t) {
 
 async function init() {
   const historyDate = $('containerHistoryDate');
-  if (historyDate) { const now = new Date(); historyDate.value = [now.getFullYear(), String(now.getMonth()+1).padStart(2,'0'), String(now.getDate()).padStart(2,'0')].join('-'); historyDate.addEventListener('change', loadContainerHistory); }
+  if (historyDate) {
+    const now = new Date();
+    historyDate.value = [now.getFullYear(), String(now.getMonth()+1).padStart(2,'0'), String(now.getDate()).padStart(2,'0')].join('-');
+  }
+  $('showContainerHistory').addEventListener('click', loadContainerHistory);
+  $('resetContainerHistory').addEventListener('click', resetContainerHistory);
+  setInterval(() => {
+    if (curTab === 'containers') loadContainerMetrics();
+  }, 15000);
   const s = await api('/api/status');
   state = s;
   const b = $('dockerBadge');
