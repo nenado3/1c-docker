@@ -1348,6 +1348,7 @@ async function loadBases() {
     $('sBody').innerHTML = [...groups.entries()]
       .sort((a,b) => a[0].localeCompare(b[0], 'ru'))
       .map(([base, rows]) => {
+        const baseId = rows[0]?.infobase || '';
         const userSessions = rows.filter(x => String(x['app-id'] || '') !== 'BackgroundJob');
         const kickAllButton = baseId && userSessions.length
           ? '<button class="b red" data-kill-base="' + esc(baseId) + '" data-base-name="' + esc(base) + '">Выкинуть пользователей (' + userSessions.length + ')</button>'
