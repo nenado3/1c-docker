@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Менеджер контейнеров 1С: локальная веб-панель (только стандартная библиотека Python).
-Слушает только 127.0.0.1, требует случайный токен, выполняет лишь заранее заданные действия."""
+"""Менеджер контейнеров 1С: веб-панель для локальной сети (только стандартная библиотека Python).
+Слушает LAN-адрес сервера, требует случайный токен и выполняет лишь заранее заданные действия."""
 import argparse, json, os, re, secrets, shlex, shutil, signal, socket, subprocess, sys, tempfile, threading, time, webbrowser
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1907,8 +1907,13 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _auth(self, q):
-        host = (self.headers.get("Host") or "").split(":")[0]
-        if host not in ("127.0.0.1", "localhost"):
+        # Разрешаем только локальные адреса интерфейсов сервера, чтобы сохранить
+        # защиту Host от DNS-rebinding, но разрешить подключение из LAN.
+        try:
+            host = urlparse("//" + (self.headers.get("Host") or "")).hostname
+        except ValueError:
+            return False
+        if not host or host.lower() not in cfg.get("allowed_hosts", set()):
             return False
         tok = self.headers.get("X-Token") or q.get("token", [""])[0]
         return secrets.compare_digest(tok, cfg["token"])
@@ -2248,11 +2253,18 @@ def main():
     ap = argparse.ArgumentParser(description="Менеджер контейнеров 1С")
     ap.add_argument("--server-dir", default=os.path.join(HERE, "..", "1c-server"))
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--host", default=None, help="адрес прослушивания (по умолчанию LAN IPv4 сервера; 127.0.0.1 — только локально)")
     ap.add_argument("--token", default=None, help="фиксированный токен (по умолчанию случайный)")
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
+    lan_ip = server_lan_ip()
+    bind_host = a.host or lan_ip
+    allowed_hosts = {"127.0.0.1", "localhost", socket.gethostname().lower(), lan_ip.lower()}
+    if bind_host not in ("0.0.0.0", "::"):
+        allowed_hosts.add(bind_host.lower())
     cfg.update(server_dir=os.path.abspath(a.server_dir),
-               token=a.token or secrets.token_urlsafe(16), docker=detect_docker())
+               token=a.token or secrets.token_urlsafe(24), docker=detect_docker(),
+               bind_host=bind_host, allowed_hosts=allowed_hosts)
     load_backup_schedule()
     load_update_schedule()
     migrate_legacy_backups()
@@ -2260,13 +2272,16 @@ def main():
     threading.Thread(target=automatic_update_loop, daemon=True, name="automatic-updates").start()
     threading.Thread(target=hourly_container_history_loop, daemon=True, name="container-history").start()
     try:
-        srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
+        srv = ThreadingHTTPServer((bind_host, a.port), H)
     except OSError as e:
         print("Не удалось запустить веб-панель на порту %d: %s" % (a.port, e), file=sys.stderr)
         print("Возможно, другая копия панели уже работает. Остановите её или выберите другой порт через --port.", file=sys.stderr)
         return 2
-    url = "http://127.0.0.1:%d/?token=%s" % (a.port, cfg["token"])
-    print("Менеджер 1С запущен. Откройте в браузере:\n  %s" % url)
+    link_host = lan_ip if bind_host in ("0.0.0.0", "::") else bind_host
+    if ":" in link_host and not link_host.startswith("["):
+        link_host = "[" + link_host + "]"
+    url = "http://%s:%d/?token=%s" % (link_host, a.port, cfg["token"])
+    print("Менеджер 1С запущен на %s:%d. Откройте в браузере:\n  %s" % (bind_host, a.port, url))
     print("Docker: %s" % (" ".join(cfg["docker"]) if cfg["docker"] else "НЕДОСТУПЕН (см. подсказку в панели)"))
     print("Остановка: Ctrl+C")
     if not a.no_browser:
