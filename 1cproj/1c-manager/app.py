@@ -48,6 +48,69 @@ def dk(*args, timeout=40):
                           errors="replace", timeout=timeout)
 
 
+# ---------------- hourly container history ----------------
+container_history_lock = threading.Lock()
+CONTAINER_HISTORY_FILE = os.path.join(HERE, "container_stats_history.json")
+
+
+def collect_container_stats():
+    r = dk("stats", "--no-stream", "--format",
+           "{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}|{{.MemPerc}}|{{.NetIO}}|{{.BlockIO}}")
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout).strip() or "не удалось получить статистику контейнеров")
+
+    def percent(value):
+        try:
+            return float(value.strip().rstrip("%"))
+        except (TypeError, ValueError):
+            return None
+
+    items = []
+    for line in r.stdout.splitlines():
+        parts = line.split("|")
+        if len(parts) != 6 or parts[0] not in CONTAINERS:
+            continue
+        items.append({"name": parts[0], "cpu": percent(parts[1]),
+                      "memory": parts[2].strip(), "memory_percent": percent(parts[3]),
+                      "network": parts[4].strip(), "block": parts[5].strip()})
+    return sorted(items, key=lambda x: x["name"])
+
+
+def save_container_history():
+    now = datetime.now().astimezone()
+    record = {"timestamp": now.isoformat(timespec="seconds"),
+              "date": now.date().isoformat(), "items": collect_container_stats()}
+    with container_history_lock:
+        records = []
+        try:
+            with open(CONTAINER_HISTORY_FILE, encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, list):
+                    records = data
+        except (OSError, ValueError):
+            pass
+        records = [x for x in records if isinstance(x, dict)
+                   and x.get("date", "") >= (now.date() - timedelta(days=180)).isoformat()]
+        records = [x for x in records if x.get("timestamp") != record["timestamp"]]
+        records.append(record)
+        records.sort(key=lambda x: x.get("timestamp", ""))
+        tmp = CONTAINER_HISTORY_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(records, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, CONTAINER_HISTORY_FILE)
+
+
+def hourly_container_history_loop():
+    while True:
+        now = datetime.now().astimezone()
+        next_hour = now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        time.sleep(max(1, (next_hour - now).total_seconds()))
+        try:
+            save_container_history()
+        except Exception as e:
+            print("Не удалось сохранить часовую статистику контейнеров: %s" % e, file=sys.stderr)
+
+
 def server_lan_ip():
     """Определяет IPv4-адрес сервера для ссылок на веб-публикации."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -698,6 +761,37 @@ def do_action(body):
         ib_pwd = need(body, "ib_pwd", maxlen=256)
         return rac_job("Удаление базы %s" % i, "drop", i, ib_user, ib_pwd,
                        "--drop-database" if body.get("drop_db") else "")
+    if a == "infobase_sessions_allow_user":
+        i = need(body, "id", UUID_RE)
+        ib_user = need(body, "ib_user", maxlen=128)
+        ib_pwd = need(body, "ib_pwd", maxlen=256)
+        permission_code = need(body, "permission_code", re.compile(r"^[A-Za-z0-9_-]{8,64}$"), 64)
+        commands = ["set -e", "R=/opt/1cv8/current/rac",
+                    'C=$("$R" cluster list 2>&1 | awk \'/^cluster/{print $3; exit}\')',
+                    '[ -n "$C" ] || { echo "Кластер 1С не найден" >&2; exit 3; }',
+                    '"$R" infobase update --cluster="$C" --infobase=%s --infobase-user=%s --infobase-pwd=%s --sessions-deny=on --scheduled-jobs-deny=on --denied-message=%s --permission-code=%s' %
+                    (shlex.quote(i), shlex.quote(ib_user), shlex.quote(ib_pwd),
+                     shlex.quote("База закрыта. Для разрешённого входа используйте код доступа."),
+                     shlex.quote(permission_code))]
+        return run_job("Настройка разрешённого входа в заблокированную базу",
+                       cfg["docker"] + ["exec", "onec-server", "bash", "-lc", "; ".join(commands)])
+    if a == "infobase_sessions_lock":
+        i = need(body, "id", UUID_RE)
+        ib_user = need(body, "ib_user", maxlen=128)
+        ib_pwd = need(body, "ib_pwd", maxlen=256)
+        locked = body.get("locked")
+        if not isinstance(locked, bool):
+            raise ValueError("не задано состояние блокировки")
+        state = "on" if locked else "off"
+        message = "База заблокирована через веб-панель" if locked else ""
+        commands = ["set -e", "R=/opt/1cv8/current/rac",
+                    'C=$("$R" cluster list 2>&1 | awk \'/^cluster/{print $3; exit}\')',
+                    '[ -n "$C" ] || { echo "Кластер 1С не найден" >&2; exit 3; }',
+                    '"$R" infobase update --cluster="$C" --infobase=%s --infobase-user=%s --infobase-pwd=%s --sessions-deny=%s --scheduled-jobs-deny=%s%s' %
+                    (shlex.quote(i), shlex.quote(ib_user), shlex.quote(ib_pwd), state, state,
+                     ' --denied-message=' + shlex.quote(message) if locked else '')]
+        return run_job(("Блокировка" if locked else "Разблокировка") + " информационной базы",
+                       cfg["docker"] + ["exec", "onec-server", "bash", "-lc", "; ".join(commands)])
     if a == "session_kill":
         return rac_job("Завершение сеанса", "kill", need(body, "id", UUID_RE))
     if a == "session_kill_many":
@@ -1679,6 +1773,22 @@ def api_get(path, q):
                 items.append({"name": d["Names"], "state": d.get("State", ""), "status": d.get("Status", ""),
                               "image": d.get("Image", ""), "ports": d.get("Ports", "")})
         return {"containers": sorted(items, key=lambda x: x["name"])}
+    if path == "/api/container_stats":
+        return {"items": collect_container_stats()}
+    if path == "/api/container_history":
+        day = q.get("date", [""])[0]
+        try:
+            datetime.strptime(day, "%Y-%m-%d")
+        except ValueError:
+            raise ValueError("укажите дату в формате ГГГГ-ММ-ДД")
+        with container_history_lock:
+            try:
+                with open(CONTAINER_HISTORY_FILE, encoding="utf-8") as f:
+                    records = json.load(f)
+            except (OSError, ValueError):
+                records = []
+        return {"date": day, "records": [x for x in records
+                if isinstance(x, dict) and x.get("date") == day]}
     if path == "/api/memory":
         env = read_env(cfg["server_dir"])
         limit = (env.get("SERVER_MEMORY_LIMIT") or "0").strip()
@@ -1853,6 +1963,73 @@ class H(BaseHTTPRequestHandler):
             return self._send(403, {"error": "доступ запрещён"})
         try:
             n = int(self.headers.get("Content-Length") or 0)
+            if u.path == "/api/yandex_dt":
+                if n <= 0 or n > 8192:
+                    return self._send(400, {"error": "передайте ссылку на публичный файл Яндекс Диска"})
+                try:
+                    payload = json.loads(self.rfile.read(n).decode("utf-8"))
+                except Exception:
+                    return self._send(400, {"error": "не удалось прочитать ссылку"})
+                ib = str(payload.get("ib", "")).strip()
+                if not NAME_RE.fullmatch(ib):
+                    return self._send(400, {"error": "сначала выберите информационную базу"})
+                public_url = str(payload.get("url", "")).strip()
+                parsed = urlparse(public_url)
+                allowed_hosts = {"disk.yandex.ru", "yadi.sk", "disk.yandex.com",
+                                 "disk.yandex.kz", "disk.yandex.com.tr"}
+                if (parsed.scheme != "https" or (parsed.hostname or "").lower() not in allowed_hosts
+                        or not parsed.path.startswith(("/d/", "/i/")) or parsed.username or parsed.password):
+                    return self._send(400, {"error": "укажите публичную HTTPS-ссылку Яндекс Диска (например, https://disk.yandex.ru/d/…)"})
+                api_base = "https://cloud-api.yandex.net/v1/disk/public/resources"
+                query = urlencode({"public_key": public_url})
+                request = Request(api_base + "?" + query, headers={"User-Agent": "1C-Docker-Manager/1.0"})
+                with urlopen(request, timeout=30) as response:
+                    metadata = json.loads(response.read(1024 * 1024).decode("utf-8"))
+                original_name = str(metadata.get("name", ""))
+                if not original_name.lower().endswith(".dt"):
+                    return self._send(400, {"error": "по ссылке найден файл «%s», нужен файл .dt" % (original_name or "без имени")})
+                size = int(metadata.get("size") or 0)
+                max_size = 8 * 1024 * 1024 * 1024
+                if size <= 0 or size > max_size:
+                    return self._send(413, {"error": "размер файла по ссылке должен быть от 1 байта до 8 ГБ"})
+                request = Request(api_base + "/download?" + query,
+                                  headers={"User-Agent": "1C-Docker-Manager/1.0"})
+                with urlopen(request, timeout=30) as response:
+                    download_info = json.loads(response.read(1024 * 1024).decode("utf-8"))
+                href = str(download_info.get("href", ""))
+                href_info = urlparse(href)
+                if href_info.scheme != "https" or not href_info.hostname:
+                    return self._send(502, {"error": "Яндекс Диск вернул некорректную ссылку скачивания"})
+                safe_stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", os.path.splitext(os.path.basename(original_name))[0]).strip("._-")
+                safe_name = ((safe_stem[:150] or "yandex_archive") + ".dt")
+                dest_dir = backup_base_dir(ib, "dt")
+                os.makedirs(dest_dir, exist_ok=True)
+                dest = os.path.join(dest_dir, safe_name)
+                part = os.path.join(dest_dir, ".yandex-" + secrets.token_hex(8) + ".part")
+                downloaded = 0
+                try:
+                    with urlopen(Request(href, headers={"User-Agent": "1C-Docker-Manager/1.0"}), timeout=60) as response:
+                        with open(part, "xb") as output:
+                            while True:
+                                chunk = response.read(1024 * 1024)
+                                if not chunk:
+                                    break
+                                downloaded += len(chunk)
+                                if downloaded > max_size or downloaded > size:
+                                    raise ValueError("размер скачанного файла превышает размер, указанный Яндекс Диском")
+                                output.write(chunk)
+                            output.flush()
+                            os.fsync(output.fileno())
+                    if downloaded != size:
+                        raise ValueError("файл скачан не полностью: получено %s из %s байт" % (downloaded, size))
+                    os.replace(part, dest)
+                    os.chmod(dest, 0o666)
+                except Exception:
+                    try: os.unlink(part)
+                    except OSError: pass
+                    raise
+                return self._send(200, {"filename": safe_name, "size": downloaded,
+                                        "kind": "dt", "path": dest, "ib": ib, "source": "yandex"})
             if u.path == "/api/yandex_cf":
                 if n <= 0 or n > 8192:
                     return self._send(400, {"error": "передайте ссылку на публичный файл Яндекс Диска"})
@@ -2081,6 +2258,7 @@ def main():
     migrate_legacy_backups()
     threading.Thread(target=automatic_backup_loop, daemon=True, name="automatic-backups").start()
     threading.Thread(target=automatic_update_loop, daemon=True, name="automatic-updates").start()
+    threading.Thread(target=hourly_container_history_loop, daemon=True, name="container-history").start()
     try:
         srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
     except OSError as e:

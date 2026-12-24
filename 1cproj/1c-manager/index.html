@@ -80,6 +80,14 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .settings-actions .b{min-height:40px;padding:8px 16px;border-radius:9px}
 .settings-footnote{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;margin:0 0 18px;border:1px solid color-mix(in srgb,var(--warn) 35%,var(--line));border-radius:10px;background:color-mix(in srgb,var(--warn) 6%,var(--bg));color:var(--mut);font-size:12px;line-height:1.55}
 .settings-footnote strong{color:var(--fg)}
+#dlgBaseLock{width:min(460px,calc(100vw - 28px));max-width:460px;padding:0;overflow:hidden;border:1px solid var(--line);border-radius:16px;box-shadow:0 24px 80px rgba(0,0,0,.3)}
+#dlgBaseLock::backdrop{background:rgba(0,0,0,.55);backdrop-filter:blur(3px)}
+#dlgBaseLock .base-lock-head{padding:19px 22px;border-bottom:1px solid var(--line);background:var(--card)}
+#dlgBaseLock .base-lock-head h3{margin:0;font-size:18px}
+#dlgBaseLock .base-lock-body{display:grid;gap:10px;padding:19px 22px}
+#dlgBaseLock .base-lock-body input{display:block;width:100%;min-width:0;min-height:42px;margin-top:5px}
+#dlgBaseLock .base-lock-actions{display:flex;justify-content:flex-end;gap:8px;padding:0 22px 20px}
+#dlgBaseLock .base-lock-actions .b{margin:0}
 #dlgBackupSchedule{width:min(700px,calc(100vw - 28px));max-width:700px;max-height:calc(100vh - 32px);overflow:auto;padding:0;border:1px solid var(--line);border-radius:20px;background:var(--bg);color:var(--fg);box-shadow:0 28px 90px rgba(0,0,0,.32)}
 #dlgBackupSchedule::backdrop{background:rgba(8,14,28,.62);backdrop-filter:blur(4px)}
 #dlgBackupSchedule .backup-dialog-head{position:sticky;top:0;z-index:3;display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:23px 25px 21px;border-bottom:1px solid var(--line);background:var(--card)}
@@ -194,6 +202,13 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 #dlgUpdate .update-source-tab.active{background:var(--acc);color:var(--accfg);border-color:var(--acc)}
 #dlgUpdate .update-source-panel[hidden]{display:none}
 #dlgUpdate .update-source-panel{padding:2px 0}
+/* Переключатель источника архива при создании/загрузке базы */
+#dlgImport .update-source-tabs{display:flex;gap:6px;margin:0 0 12px;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+#dlgImport .update-source-tab{flex:1;min-height:36px;padding:7px 12px;border-radius:6px}
+#dlgImport .update-source-tab.active{background:var(--acc);color:var(--accfg);border-color:var(--acc)}
+#dlgImport .update-source-panel[hidden]{display:none}
+#dlgImport .update-source-panel{padding:2px 0}
+#dlgImport #importYandexUrl{display:block;width:100%;min-width:0;min-height:40px;padding:8px 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
 /* Простое и компактное оформление окна обновления базы */
 #dlgUpdate{width:min(680px,calc(100vw - 28px));max-width:680px;max-height:calc(100vh - 30px);overflow:auto;padding:0;border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.2)}
 #dlgUpdate::backdrop{background:rgba(0,0,0,.45)}
@@ -434,6 +449,21 @@ input[type="checkbox"],input[type="radio"]{
 #dlgUpdate .update-credentials input{box-sizing:border-box;width:100%;min-width:0}
 @media(max-width:560px){#dlgUpdate .update-credentials{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}#dlgUpdate .update-credentials label{font-size:11px}#dlgUpdate .update-credentials input{padding:7px 8px;font-size:12px}}
 
+
+/* Мониторинг контейнеров */
+.container-monitor{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin:14px 0}
+.monitor-card{border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--card);min-width:0}
+.monitor-card h3{font-size:14px;margin:0 0 8px;font-weight:600}
+.monitor-card canvas{display:block;width:100%;height:190px}
+.monitor-legend{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:8px;font-size:12px;color:var(--mut)}
+.monitor-legend span{display:inline-flex;align-items:center;gap:5px}
+.monitor-dot{display:inline-block;width:9px;height:9px;border-radius:50%}
+.container-summary{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}
+.container-summary .badge{font-size:12px}
+.container-bases{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:10px 0 16px}
+.container-base{border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--card)}
+.container-base strong{display:block;overflow-wrap:anywhere}
+.container-base small{display:block;color:var(--mut);margin-top:3px}
 </style>
 </head>
 <body>
@@ -471,6 +501,28 @@ input[type="checkbox"],input[type="radio"]{
       <button class="b" id="memApply">Применить</button>
     </div>
     <p class="mut">Лимит хранится в <span class="mono">1c-server/.env</span> (SERVER_MEMORY_LIMIT) и применяется пересозданием контейнера onec-server: сервер 1С перезапустится, активные сеансы завершатся. 0 — без лимита (по умолчанию).</p>
+    <h2>Загрузка контейнеров</h2>
+    <div id="containerStatsSummary" class="container-summary"><span class="mut">Сбор статистики…</span></div>
+    <div class="row" style="margin-top:14px">
+      <label for="containerHistoryDate" style="margin:0">Дата:</label>
+      <input id="containerHistoryDate" type="date" style="min-width:170px">
+      <button class="b" id="showContainerHistory" type="button">Показать график за дату</button>
+      <button class="b sec" id="resetContainerHistory" type="button">Сбросить</button>
+    </div>
+    <p id="containerHistoryStatus" class="mut">Динамический график обновляется каждые 15 секунд. Для просмотра истории выберите дату и нажмите «Показать график за дату».</p>
+    <div class="container-monitor">
+      <div class="monitor-card">
+        <h3>Процессор (CPU), %</h3>
+        <canvas id="containerCpuChart" aria-label="История загрузки процессора контейнерами"></canvas>
+        <div id="containerCpuLegend" class="monitor-legend"></div>
+      </div>
+      <div class="monitor-card">
+        <h3>Оперативная память (RAM), %</h3>
+        <canvas id="containerMemoryChart" aria-label="История использования памяти контейнерами"></canvas>
+        <div id="containerMemoryLegend" class="monitor-legend"></div>
+      </div>
+    </div>
+    <p class="mut">Динамический график показывает последние 10 минут с шагом 15 секунд. Исторический график за выбранную дату использует часовые замеры. CPU может превышать 100% при использовании нескольких ядер.</p>
     <table><thead><tr><th>Контейнер</th><th>Состояние</th><th>Статус</th><th>Порты</th><th>Действия</th></tr></thead>
       <tbody id="cBody"><tr><td colspan="5" class="mut">Загрузка…</td></tr></tbody></table>
     <h2 id="logsTitle" style="display:none"></h2>
@@ -791,9 +843,20 @@ input[type="checkbox"],input[type="radio"]{
     </div>
     <div class="import-group">
       <div class="import-group-title"><span class="import-step">2</span> Архив информационной базы</div>
-      <label>Выберите архив базы</label>
-      <input id="importFile" type="file" accept=".dt,application/octet-stream">
-      <p class="import-hint">Поддерживается восстановление данных из архива. Существующая база будет полностью перезаписана.</p>
+      <div class="update-source-tabs" role="tablist" aria-label="Источник архива базы">
+        <button class="b update-source-tab active" id="importTabComputer" type="button" role="tab" aria-selected="true" aria-controls="importPanelComputer">С компьютера</button>
+        <button class="b update-source-tab sec" id="importTabYandex" type="button" role="tab" aria-selected="false" aria-controls="importPanelYandex">С Яндекс Диска</button>
+      </div>
+      <div id="importPanelComputer" class="update-source-panel">
+        <label>Выберите архив базы (.dt)</label>
+        <input id="importFile" type="file" accept=".dt,application/octet-stream">
+      </div>
+      <div id="importPanelYandex" class="update-source-panel" hidden>
+        <label for="importYandexUrl">Публичная ссылка на файл .dt</label>
+        <input id="importYandexUrl" type="url" placeholder="https://disk.yandex.ru/d/..." autocomplete="url">
+        <button class="b sec" id="importYandexDownload" type="button" style="margin-top:9px">Скачать с Яндекс Диска</button>
+      </div>
+      <p class="import-hint">Поддерживается восстановление данных из архива .dt размером до 8 ГБ. Существующая база будет полностью перезаписана.</p>
     </div>
     <div class="import-group">
       <div class="import-group-title"><span class="import-step">3</span> Доступы (если требуются)</div>
@@ -891,6 +954,36 @@ input[type="checkbox"],input[type="radio"]{
   <label>Пользователь 1С (если в базе есть пользователи)</label><input id="dUser">
   <label>Пароль</label><input id="dPwd" type="password">
   <div class="row"><button class="b" id="dOk">Выгрузить</button><button class="b sec" id="dCancel">Отмена</button></div>
+</dialog>
+<dialog id="dlgBaseLock" aria-labelledby="baseLockTitle">
+  <div class="base-lock-head"><h3 id="baseLockTitle">Блокировка базы 1С</h3></div>
+  <div class="base-lock-body">
+    <div class="mut" id="baseLockDescription">Укажите учётные данные администратора выбранной базы.</div>
+    <div><label for="baseLockUser">Пользователь 1С с правами администратора базы</label><input id="baseLockUser" autocomplete="username" placeholder="Администратор"></div>
+    <div><label for="baseLockPassword">Пароль пользователя 1С</label><input id="baseLockPassword" type="password" autocomplete="current-password"></div>
+    <div class="mut" style="font-size:12px">Учётные данные используются только для этой операции и не сохраняются.</div>
+    <div id="baseLockStatus" class="mut" role="status" aria-live="polite"></div>
+  </div>
+  <div class="base-lock-actions">
+    <button class="b sec" id="baseLockCancel" type="button">Отмена</button>
+    <button class="b" id="baseLockSubmit" type="button">Продолжить</button>
+  </div>
+</dialog>
+<dialog id="dlgAllowOneUser" aria-labelledby="allowOneUserTitle" style="width:min(480px,calc(100vw - 28px));max-width:480px">
+  <div class="base-lock-head"><h3 id="allowOneUserTitle">Разрешить вход одному пользователю</h3></div>
+  <div class="base-lock-body">
+    <div class="mut" id="allowOneUserBase"></div>
+    <div><label for="allowOneUserName">Кому передать код (имя пользователя)</label><input id="allowOneUserName" autocomplete="off" placeholder="Например, Иванов"></div>
+    <div><label for="allowOneUserCode">Код разрешения входа</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="allowOneUserCode" readonly spellcheck="false" style="font-family:monospace;flex:1;min-width:0"><button class="b sec" id="allowOneUserCopy" type="button">Копировать</button><button class="b sec" id="allowOneUserRegenerate" type="button">Новый код</button></div></div>
+    <p class="mut" style="font-size:12px;margin:0">Код не привязан к имени пользователя: войти сможет любой, кому вы его передадите. Блокировка базы и запрет регламентных заданий останутся включёнными. Пользователю нужно добавить <code>/UCКОД</code> в параметры запуска 1С.</p>
+    <div><label for="allowOneUserAdmin">Пользователь 1С с правами администратора базы</label><input id="allowOneUserAdmin" autocomplete="username" placeholder="Администратор"></div>
+    <div><label for="allowOneUserPassword">Пароль администратора базы</label><input id="allowOneUserPassword" type="password" autocomplete="current-password"></div>
+    <div id="allowOneUserStatus" class="mut" role="status" aria-live="polite"></div>
+  </div>
+  <div class="base-lock-actions">
+    <button class="b sec" id="allowOneUserCancel" type="button">Отмена</button>
+    <button class="b green" id="allowOneUserApply" type="button">Разрешить вход по коду</button>
+  </div>
 </dialog>
 <dialog id="dlgDrop">
   <h3 style="margin-top:0">Удаление информационной базы</h3>
@@ -1002,10 +1095,10 @@ function conLine(t) { const o = $('conOut'); o.appendChild(document.createTextNo
 async function runAction(body) {
   const r = await api('/api/action', body);
   if (r.error) { conLine('ОШИБКА: ' + r.error); return; }
-  followJob(r.job);
+  followJob(r.job, body);
 }
 
-function followJob(id) {
+function followJob(id, actionBody) {
   consoleHeadersCleared = false;
   if (polling) clearInterval(polling);
   let since = 0;
@@ -1026,7 +1119,17 @@ function followJob(id) {
     }
     j.lines.forEach(conLine); since = j.next;
     $('console').style.borderTopColor = j.status === 'error' ? 'var(--bad)' : (j.status === 'done' ? 'var(--ok)' : 'var(--line)');
-    if (j.status !== 'running') { clearInterval(polling); polling = null; loadTab(curTab); }
+    if (j.status !== 'running') {
+      clearInterval(polling); polling = null;
+      if (j.status === 'done' && actionBody?.action === 'infobase_sessions_lock') {
+        try {
+          const states = JSON.parse(localStorage.getItem('oneCInfobaseLockStates') || '{}');
+          states[actionBody.id] = !!actionBody.locked;
+          localStorage.setItem('oneCInfobaseLockStates', JSON.stringify(states));
+        } catch (e) {}
+      }
+      loadTab(curTab);
+    }
   };
   tick(); polling = setInterval(tick, 1000);
 }
@@ -1034,6 +1137,143 @@ function followJob(id) {
 function stateBadge(s) {
   const c = s === 'running' ? 'ok' : (s === 'exited' || s === 'dead' ? 'bad' : 'warn');
   return '<span class="badge ' + c + '">' + esc(s) + '</span>';
+}
+
+const containerSamples = [];
+const containerLiveSamples = [];
+let containerChartMode = 'live';
+const containerChartColors = ['#2563eb', '#16a34a', '#d97706', '#9333ea'];
+const containerSampleLimit = 40;
+
+function drawContainerChart(canvasId, legendId, metric, fixedMax) {
+  const canvas = $(canvasId), legend = $(legendId);
+  if (!canvas || !legend) return;
+  const width = Math.max(280, canvas.clientWidth || 600), height = 190;
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(ratio, ratio);
+  ctx.clearRect(0, 0, width, height);
+  const left = 38, right = 10, top = 10, bottom = 24;
+  const plotW = width - left - right, plotH = height - top - bottom;
+  const values = containerSamples.flatMap(sample => sample.items.map(item => item[metric]).filter(Number.isFinite));
+  const maxValue = fixedMax || Math.max(10, Math.ceil((Math.max(...values, 0) || 10) / 10) * 10);
+  ctx.font = '11px system-ui';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = getComputedStyle(document.body).getPropertyValue('--mut').trim() || '#6b7280';
+  ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue('--line').trim() || '#e5e7eb';
+  for (let i = 0; i <= 4; i++) {
+    const y = top + plotH * i / 4;
+    ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(width - right, y); ctx.stroke();
+    ctx.fillText(String(Math.round(maxValue * (4 - i) / 4)), left - 6, y + 4);
+  }
+  ctx.textAlign = 'center';
+  if (containerChartMode === 'history') {
+    for (let hour = 0; hour <= 24; hour += 6) {
+      const x = left + plotW * hour / 24;
+      ctx.fillText(String(hour).padStart(2, '0') + ':00', x, height - 5);
+    }
+  } else {
+    const last = containerSamples.length - 1;
+    [0, Math.floor(last / 3), Math.floor(last * 2 / 3), last].forEach(index => {
+      if (index < 0) return;
+      const sample = containerSamples[index];
+      const x = left + plotW * (last > 0 ? index / last : 1);
+      ctx.fillText(sample.label || '', x, height - 5);
+    });
+  }
+  const names = [...new Set(containerSamples.flatMap(sample => sample.items.map(item => item.name)))];
+  legend.innerHTML = names.map((name, index) => '<span><i class="monitor-dot" style="background:' +
+    containerChartColors[index % containerChartColors.length] + '"></i>' + esc(name) + '</span>').join('');
+  names.forEach((name, index) => {
+    const color = containerChartColors[index % containerChartColors.length];
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+    let started = false;
+    containerSamples.forEach(sample => {
+      const item = sample.items.find(x => x.name === name);
+      const value = item && Number.isFinite(item[metric]) ? item[metric] : null;
+      if (value === null) { started = false; return; }
+      const sampleIndex = containerSamples.indexOf(sample);
+      const x = containerChartMode === 'history'
+        ? left + plotW * sample.hour / 24
+        : left + plotW * (containerSamples.length > 1 ? sampleIndex / (containerSamples.length - 1) : 1);
+      const y = top + plotH * (1 - Math.min(maxValue, Math.max(0, value)) / maxValue);
+      if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  });
+}
+
+async function loadContainerMetrics() {
+  const r = await api('/api/container_stats');
+  const summary = $('containerStatsSummary');
+  if (r.error) { summary.textContent = 'Статистика недоступна: ' + r.error; return; }
+  const items = r.items || [];
+  summary.innerHTML = items.length ? items.map(item =>
+    '<span class="badge">' + esc(item.name) + ': CPU ' +
+    (Number.isFinite(item.cpu) ? item.cpu.toFixed(1) + '%' : '—') + ' · RAM ' +
+    esc(item.memory || '—') + (Number.isFinite(item.memory_percent) ? ' (' + item.memory_percent.toFixed(1) + '%)' : '') +
+    '</span>').join('') : '<span class="mut">Запущенных контейнеров для сбора статистики нет.</span>';
+
+  if (containerChartMode === 'live') {
+    const label = new Date().toLocaleTimeString('ru-RU', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+    containerLiveSamples.push({label, items});
+    if (containerLiveSamples.length > containerSampleLimit) containerLiveSamples.shift();
+    containerSamples.splice(0, containerSamples.length, ...containerLiveSamples);
+    $('containerHistoryStatus').textContent = 'Динамика за последние ' +
+      Math.max(0, (containerLiveSamples.length - 1) * 15) + ' сек. · обновление каждые 15 секунд.';
+    drawContainerChart('containerCpuChart', 'containerCpuLegend', 'cpu', null);
+    drawContainerChart('containerMemoryChart', 'containerMemoryLegend', 'memory_percent', 100);
+  }
+}
+
+async function loadContainerHistory() {
+  const date = $('containerHistoryDate').value;
+  if (!date) { $('containerHistoryStatus').textContent = 'Сначала выберите дату.'; return; }
+  containerChartMode = 'history';
+  const status = $('containerHistoryStatus');
+  const r = await api('/api/container_history?date=' + encodeURIComponent(date));
+  if (r.error) { status.textContent = 'Не удалось загрузить историю: ' + r.error; containerSamples.splice(0); }
+  else {
+    const byHour = new Map((r.records || []).map(record => {
+      const hour = Number(String(record.timestamp || '').slice(11, 13));
+      return [hour, record.items || []];
+    }));
+    containerSamples.splice(0, containerSamples.length,
+      ...Array.from({length:24}, (_, hour) => ({hour, items:byHour.get(hour) || []})));
+    const count = (r.records || []).length;
+    status.textContent = count
+      ? 'История за ' + date.split('-').reverse().join('.') + ': ' + count + ' из 24 часовых замеров.'
+      : 'За эту дату записей нет. История начнёт накапливаться после ближайшего полного часа.';
+  }
+  drawContainerChart('containerCpuChart', 'containerCpuLegend', 'cpu', null);
+  drawContainerChart('containerMemoryChart', 'containerMemoryLegend', 'memory_percent', 100);
+}
+
+function resetContainerHistory() {
+  containerChartMode = 'live';
+  containerSamples.splice(0, containerSamples.length, ...containerLiveSamples);
+  $('containerHistoryStatus').textContent = 'Возврат к динамическому графику. Обновление каждые 15 секунд.';
+  drawContainerChart('containerCpuChart', 'containerCpuLegend', 'cpu', null);
+  drawContainerChart('containerMemoryChart', 'containerMemoryLegend', 'memory_percent', 100);
+  loadContainerMetrics();
+}
+
+async function loadContainerBases() {
+  const target = $('containerBases');
+  const [bases, sessions] = await Promise.all([api('/api/infobases'), api('/api/sessions')]);
+  if (bases.error) { target.textContent = 'Не удалось получить список баз: ' + bases.error; return; }
+  const items = bases.items || [];
+  if (!items.length) { target.innerHTML = '<span class="mut">В кластере 1С пока нет зарегистрированных информационных баз.</span>'; return; }
+  const activeSessions = sessions.items || [];
+  target.innerHTML = items.map(base => {
+    const id = base.infobase || base.id || '';
+    const count = id ? activeSessions.filter(session => String(session.infobase || '') === String(id)).length : 0;
+    return '<div class="container-base"><strong>' + esc(base.name || 'Без имени') +
+      '</strong><small>Зарегистрирована в кластере 1С</small><small>Активных сеансов: ' +
+      (sessions.error ? 'не удалось проверить' : count) + '</small></div>';
+  }).join('');
 }
 
 async function loadContainers() {
@@ -1146,8 +1386,16 @@ async function loadBases() {
       ? '<button type="button" class="b green" data-open-web="' + esc(publicationUrl) +
         '" title="Открыть публикацию по HTTP: ' + esc(publicationUrl) + '">Открыть веб</button>'
       : '';
+    const savedLockState = JSON.parse(localStorage.getItem('oneCInfobaseLockStates') || '{}');
+    const sessionsDenied = Object.prototype.hasOwnProperty.call(savedLockState, i.infobase)
+      ? !!savedLockState[i.infobase]
+      : ['on', 'yes', 'true', '1'].includes(String(i['sessions-deny'] || '').toLowerCase());
+    const lockAction = (sessionsDenied
+      ? '<button class="b green" data-base-lock="' + esc(i.infobase) + '" data-base-name="' + esc(i.name) + '" data-locked="false">Разблокировать базу</button> ' +
+        '<button class="b sec" data-base-allow-user="' + esc(i.infobase) + '" data-base-name="' + esc(i.name) + '">Разрешить вход одному пользователю</button>'
+      : '<button class="b red" data-base-lock="' + esc(i.infobase) + '" data-base-name="' + esc(i.name) + '" data-locked="true">Заблокировать базу</button>');
     return '<tr><td><b>' + esc(i.name) + '</b></td><td class="mono">' + esc(i.infobase) + '</td><td>' + esc(i.descr || '') +
-      '</td><td>' + webBadge + ' ' + webAction + ' ' + openWeb +
+      '</td><td>' + webBadge + ' ' + webAction + ' ' + openWeb + ' ' + lockAction +
       '<button class="b sec" data-dump="' + esc(i.name) + '">Выгрузить .dt</button>' +
       '<button class="b red" data-drop="' + esc(i.infobase) + '" data-name="' + esc(i.name) + '">Удалить</button></td></tr>';
   }).join('') : '<tr><td colspan="4" class="mut">Баз нет</td></tr>';
@@ -1174,8 +1422,13 @@ async function loadBases() {
     $('sBody').innerHTML = [...groups.entries()]
       .sort((a,b) => a[0].localeCompare(b[0], 'ru'))
       .map(([base, rows]) => {
+        const baseId = rows[0]?.infobase || '';
+        const userSessions = rows.filter(x => String(x['app-id'] || '') !== 'BackgroundJob');
+        const kickAllButton = baseId && userSessions.length
+          ? '<button class="b red" data-kill-base="' + esc(baseId) + '" data-base-name="' + esc(base) + '">Выкинуть пользователей (' + userSessions.length + ')</button>'
+          : '';
         return '<tr class="session-group"><td colspan="6"><b>' + esc(base) + '</b><span class="mut"> · ' + rows.length + ' ' +
-        (rows.length === 1 ? 'сеанс' : rows.length < 5 ? 'сеанса' : 'сеансов') + '</span></td></tr>' +
+        (rows.length === 1 ? 'сеанс' : rows.length < 5 ? 'сеанса' : 'сеансов') + '</span> ' + kickAllButton + '</td></tr>' +
         rows.map(x => {
           const status = sessionStatus(x);
           const clientIp = x['client-ip'] || x['client_ip'] || '';
@@ -1677,7 +1930,7 @@ async function saveSettings() {
 }
 
 function loadTab(t) {
-  if (t === 'containers') { loadContainers().then(loadLogs); loadMemory(); }
+  if (t === 'containers') { loadContainers().then(loadLogs); loadMemory(); loadContainerMetrics(); }
   else if (t === 'bases') loadBases();
   else if (t === 'pg') loadPg();
   else if (t === 'automation') { loadBackupSchedule(); loadWeeklyUpdateSchedule(); loadAutomationList(); }
@@ -1687,6 +1940,16 @@ function loadTab(t) {
 }
 
 async function init() {
+  const historyDate = $('containerHistoryDate');
+  if (historyDate) {
+    const now = new Date();
+    historyDate.value = [now.getFullYear(), String(now.getMonth()+1).padStart(2,'0'), String(now.getDate()).padStart(2,'0')].join('-');
+  }
+  $('showContainerHistory').addEventListener('click', loadContainerHistory);
+  $('resetContainerHistory').addEventListener('click', resetContainerHistory);
+  setInterval(() => {
+    if (curTab === 'containers') loadContainerMetrics();
+  }, 15000);
   const s = await api('/api/status');
   state = s;
   const b = $('dockerBadge');
@@ -1751,6 +2014,62 @@ document.addEventListener('click', async e => {
     $('dropPwd').value = '';
     $('dlgDrop').dataset.id = t.dataset.drop;
     $('dlgDrop').showModal();
+    return;
+  }
+  if (t.dataset.baseAllowUser) {
+    const dlg = $('dlgAllowOneUser');
+    dlg.dataset.id = t.dataset.baseAllowUser;
+    dlg.dataset.name = t.dataset.baseName || 'выбранной базы';
+    $('allowOneUserBase').textContent = 'База: ' + dlg.dataset.name + '. Общая блокировка останется включённой.';
+    $('allowOneUserName').value = '';
+    $('allowOneUserAdmin').value = '';
+    $('allowOneUserPassword').value = '';
+    $('allowOneUserStatus').textContent = '';
+    const bytes = crypto.getRandomValues(new Uint8Array(12));
+    $('allowOneUserCode').value = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    dlg.showModal();
+    return;
+  }
+  if (t.dataset.baseLock) {
+    const locked = t.dataset.locked === 'true';
+    const dlg = $('dlgBaseLock');
+    dlg.dataset.id = t.dataset.baseLock;
+    dlg.dataset.name = t.dataset.baseName || 'выбранной базы';
+    dlg.dataset.locked = String(locked);
+    $('baseLockTitle').textContent = locked ? 'Заблокировать базу 1С' : 'Разблокировать базу 1С';
+    $('baseLockDescription').textContent = (locked ? 'Будут запрещены новые подключения и регламентные задания базы «' : 'Будут снова разрешены новые подключения и регламентные задания базы «') + dlg.dataset.name + '».';
+    $('baseLockUser').value = '';
+    $('baseLockPassword').value = '';
+    $('baseLockStatus').textContent = '';
+    $('baseLockSubmit').textContent = locked ? 'Заблокировать базу' : 'Разблокировать базу';
+    $('baseLockSubmit').className = 'b ' + (locked ? 'red' : 'green');
+    dlg.showModal();
+    return;
+  }
+  if (t.dataset.killBase) {
+    const baseId = t.dataset.killBase;
+    const baseName = t.dataset.baseName || 'выбранной базы';
+    let latest;
+    try {
+      latest = await api('/api/sessions');
+    } catch (e) {
+      conLine('ОШИБКА: не удалось обновить список сеансов: ' + e.message);
+      return;
+    }
+    if (latest.error) {
+      conLine('ОШИБКА: не удалось обновить список сеансов: ' + latest.error);
+      return;
+    }
+    const sessions = (latest.items || []).filter(x =>
+      x.infobase === baseId && String(x['app-id'] || '') !== 'BackgroundJob' && x.session
+    );
+    if (!sessions.length) {
+      conLine('В базе «' + baseName + '» сейчас нет пользовательских сеансов.');
+      await loadBases();
+      return;
+    }
+    if (!confirm('Выкинуть всех ' + sessions.length + ' пользователей из базы «' + baseName + '»?\n\nТекущая работа пользователей будет прервана, несохранённые данные могут быть потеряны. Фоновые задания 1С не затрагиваются.')) return;
+    runAction({action:'session_kill_many', ids:sessions.map(x => x.session)});
     return;
   }
   if (t.dataset.kill) { if (confirm('Завершить сеанс?')) runAction({action: 'session_kill', id: t.dataset.kill}); return; }
@@ -2101,6 +2420,49 @@ $('dOk').onclick = async () => {
     runAction({action: 'backup_dt', ib: $('dName').value, user: $('dUser').value, pwd: $('dPwd').value});
   }
 };
+$('allowOneUserCopy').onclick = async () => {
+  const value = $('allowOneUserCode').value;
+  try {
+    await navigator.clipboard.writeText(value);
+    $('allowOneUserStatus').textContent = 'Код скопирован. Передайте его только выбранному пользователю.';
+  } catch (e) {
+    $('allowOneUserCode').focus();
+    $('allowOneUserCode').select();
+    $('allowOneUserStatus').textContent = 'Не удалось скопировать автоматически. Код выделен — скопируйте его вручную.';
+  }
+};
+$('allowOneUserRegenerate').onclick = () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  $('allowOneUserCode').value = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+};
+$('allowOneUserCancel').onclick = () => { $('allowOneUserPassword').value = ''; $('dlgAllowOneUser').close(); };
+$('allowOneUserApply').onclick = () => {
+  const targetName = $('allowOneUserName').value.trim();
+  const ibUser = $('allowOneUserAdmin').value.trim();
+  const ibPwd = $('allowOneUserPassword').value;
+  const permissionCode = $('allowOneUserCode').value.trim();
+  if (!targetName || !ibUser || !ibPwd) { $('allowOneUserStatus').textContent = 'Заполните имя пользователя и учётные данные администратора базы.'; return; }
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(permissionCode)) { $('allowOneUserStatus').textContent = 'Код должен содержать от 8 до 64 латинских букв, цифр, дефисов или подчёркиваний.'; return; }
+  const baseName = $('dlgAllowOneUser').dataset.name || 'выбранной базы';
+  if (!confirm('Настроить код входа для передачи пользователю «' + targetName + '» в базе «' + baseName + '»? Код сможет использовать любой, кто его узнает.')) return;
+  const body = {action:'infobase_sessions_allow_user', id:$('dlgAllowOneUser').dataset.id, ib_user:ibUser, ib_pwd:ibPwd, permission_code:permissionCode};
+  $('allowOneUserPassword').value = '';
+  $('dlgAllowOneUser').close();
+  runAction(body);
+};
+$('baseLockCancel').onclick = () => { $('baseLockPassword').value = ''; $('dlgBaseLock').close(); };
+$('dlgBaseLock').addEventListener('click', e => { if (e.target === $('dlgBaseLock')) $('dlgBaseLock').close(); });
+$('baseLockSubmit').onclick = () => {
+  const ibUser = $('baseLockUser').value.trim(), ibPwd = $('baseLockPassword').value;
+  if (!ibUser || !ibPwd) { $('baseLockStatus').textContent = 'Укажите пользователя 1С и пароль.'; return; }
+  const locked = $('dlgBaseLock').dataset.locked === 'true';
+  const baseName = $('dlgBaseLock').dataset.name || 'выбранной базы';
+  if (!confirm((locked ? 'Заблокировать' : 'Разблокировать') + ' базу «' + baseName + '»?')) return;
+  const body = {action:'infobase_sessions_lock', id:$('dlgBaseLock').dataset.id, ib_user:ibUser, ib_pwd:ibPwd, locked};
+  $('baseLockPassword').value = '';
+  $('dlgBaseLock').close();
+  runAction(body);
+};
 $('dropCancel').onclick = () => { $('dropPwd').value = ''; $('dlgDrop').close(); };
 $('dropOk').onclick = () => {
   const ibUser = $('dropUser').value.trim(), ibPwd = $('dropPwd').value;
@@ -2193,39 +2555,101 @@ $('dtOk').onclick = async () => {
   finally { $('dtOk').disabled = false; $('uploadProgress').style.display = 'none'; }
 };
 
+function currentImportTarget() {
+  return $('importNewBase').checked ? $('importNewIb').value.trim() : $('importBase').value;
+}
+function setImportSource(source) {
+  const computer = source === 'computer';
+  $('importPanelComputer').hidden = !computer;
+  $('importPanelYandex').hidden = computer;
+  $('importTabComputer').classList.toggle('active', computer);
+  $('importTabYandex').classList.toggle('active', !computer);
+  $('importTabComputer').classList.toggle('sec', !computer);
+  $('importTabYandex').classList.toggle('sec', computer);
+  $('importTabComputer').setAttribute('aria-selected', String(computer));
+  $('importTabYandex').setAttribute('aria-selected', String(!computer));
+}
+$('importTabComputer').onclick = () => setImportSource('computer');
+$('importTabYandex').onclick = () => setImportSource('yandex');
+let importYandexFile = null;
+$('importYandexDownload').onclick = async () => {
+  const url = $('importYandexUrl').value.trim();
+  const ib = currentImportTarget();
+  if (!ib || !/^[A-Za-z0-9_.-]{1,64}$/.test(ib)) {
+    $('importStatus').textContent = 'Сначала укажите имя новой базы или выберите существующую базу.';
+    return;
+  }
+  if (!url) { $('importStatus').textContent = 'Вставьте публичную ссылку на файл .dt с Яндекс Диска.'; return; }
+  const button = $('importYandexDownload');
+  button.disabled = true;
+  $('importStatus').textContent = 'Скачиваю архив .dt с Яндекс Диска на сервер…';
+  try {
+    const response = await fetch('/api/yandex_dt', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json', 'X-Token':TOKEN},
+      body: JSON.stringify({url, ib})
+    });
+    const result = await response.json();
+    if (!response.ok || result.error) throw new Error(result.error || ('HTTP ' + response.status));
+    importYandexFile = {...result, ib};
+    $('importFile').value = '';
+    $('importStatus').textContent = 'Архив скачан на сервер: ' + result.filename + ' (' + fmtSize(result.size) + '). Можно запускать импорт.';
+  } catch (e) {
+    importYandexFile = null;
+    $('importStatus').textContent = 'Ошибка скачивания: ' + e.message;
+  } finally { button.disabled = false; }
+};
+$('importFile').onchange = () => {
+  if ($('importFile').files[0]) importYandexFile = null;
+};
 $('importNewBase').onchange = () => {
   const creating = $('importNewBase').checked;
   $('importNewBaseFields').hidden = !creating;
   $('importExistingBaseFields').hidden = creating;
+  if (importYandexFile && importYandexFile.ib !== currentImportTarget()) {
+    importYandexFile = null;
+    $('importStatus').textContent = 'Целевая база изменена. Скачайте архив с Яндекс Диска заново.';
+  }
 };
-
+$('importBase').onchange = $('importNewIb').oninput = () => {
+  if (importYandexFile && importYandexFile.ib !== currentImportTarget()) {
+    importYandexFile = null;
+    $('importStatus').textContent = 'Целевая база изменена. Скачайте архив с Яндекс Диска заново.';
+  }
+};
 $('uploadImport').onclick = async () => {
   const file = $('importFile').files[0];
+  const remoteFile = importYandexFile;
   const newBase = $('importNewBase').checked;
   const ib = newBase ? $('importNewIb').value.trim() : $('importBase').value;
   const dbName = $('importNewDbName').value.trim();
-  if (!file) { $('importStatus').textContent = 'Выберите файл .dt.'; return; }
+  const filename = file ? file.name : (remoteFile && remoteFile.filename);
   if (!ib) { $('importStatus').textContent = newBase ? 'Укажите имя новой информационной базы.' : 'Выберите существующую информационную базу.'; return; }
   if (!/^[A-Za-z0-9_.-]{1,64}$/.test(ib)) { $('importStatus').textContent = 'Имя ИБ: 1–64 символа, латиница, цифры, точка, дефис или подчёркивание.'; return; }
-  if (newBase && !/\.dt$/i.test(file.name)) { $('importStatus').textContent = 'Создать новую базу можно только из файла .dt.'; return; }
-  if (!/\.dt$/i.test(file.name)) { $('importStatus').textContent = 'Поддерживается только файл .dt.'; return; }
+  if (!filename) { $('importStatus').textContent = 'Выберите файл с компьютера или скачайте архив с Яндекс Диска.'; return; }
+  if (!file && remoteFile && remoteFile.ib !== ib) { importYandexFile = null; $('importStatus').textContent = 'Архив был скачан для другой базы. Скачайте его заново.'; return; }
+  if (!/\.dt$/i.test(filename)) { $('importStatus').textContent = 'Поддерживается только файл .dt.'; return; }
   if (newBase && dbName && !/^[A-Za-z0-9_.-]{1,63}$/.test(dbName)) { $('importStatus').textContent = 'Имя PostgreSQL: 1–63 допустимых символа.'; return; }
   const dbUser = $('importDbUser').value.trim(), dbPwd = $('importDbPwd').value;
   if (newBase && (!!dbUser !== !!dbPwd)) { $('importStatus').textContent = 'Для отдельного пользователя PostgreSQL укажите и логин, и пароль; иначе оставьте оба поля пустыми для использования .env.'; return; }
-  if (file.size <= 0) { $('importStatus').textContent = 'Выбранный файл пуст.'; return; }
+  if (file && file.size <= 0) { $('importStatus').textContent = 'Выбранный файл пуст.'; return; }
+  if (file && file.size > 8 * 1024 * 1024 * 1024) { $('importStatus').textContent = 'Размер файла .dt не должен превышать 8 ГБ.'; return; }
   $('uploadImport').disabled = true;
-  $('importStatus').textContent = 'Загружаю ' + file.name + ' (' + fmtSize(file.size) + ')…';
+  $('importStatus').textContent = file
+    ? 'Загружаю ' + file.name + ' (' + fmtSize(file.size) + ')…'
+    : 'Архив уже находится на сервере. Запускаю импорт…';
   try {
-    const result = await uploadFileWithProgress(file, 'import', ib);
-    $('importStatus').textContent = 'Файл загружен (100%): ' + (result.path || result.filename) + '. Запускаю импорт в базу ' + ib + '…';
+    const result = file ? await uploadFileWithProgress(file, 'import', ib) : remoteFile;
+    $('importStatus').textContent = 'Файл готов: ' + (result.path || result.filename) + '. Запускаю импорт в базу ' + ib + '…';
     await runAction({action:'import_file', ib, filename:result.filename, new_base:newBase,
                      db_name:newBase ? dbName : '',
                      user:$('importUser').value, pwd:$('importPwd').value,
                      db_user:dbUser, db_pwd:dbPwd});
     $('importFile').value = '';
+    importYandexFile = null;
     $('dlgImport').close();
   } catch (e) { $('importStatus').textContent = 'Ошибка: ' + e.message; }
-  finally { $('uploadImport').disabled = false; $('uploadProgress').style.display = 'none'; }
+  finally { $('uploadImport').disabled = false; $('importProgress').style.display = 'none'; }
 };
 
 
