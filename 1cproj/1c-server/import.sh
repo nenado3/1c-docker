@@ -156,7 +156,7 @@ else
 fi
 if [[ "$KIND" == dt ]]; then
   log "ВНИМАНИЕ: восстановление .dt полностью заменит содержимое ИБ '$IB'. Запускаю ibcmd restore --force."
-  compose exec -T onec-server "$IBCMD" infobase --dbms=PostgreSQL --db-server="postgres port=5432" --db-name="$DB" --db-user="$DB_USER" --db-pwd="$DB_PASS" restore "${AUTH[@]}" --force "$CONTAINER_FILE" 2>&1 | tee -a "$LOG"
+  compose exec -T onec-server "$IBCMD" infobase --dbms=PostgreSQL --db-server="postgres port=5432" --db-name="$DB" --db-user="$DB_USER" --db-pwd="$DB_PASS" restore --force "${AUTH[@]}" "$CONTAINER_FILE" 2>&1 | tee -a "$LOG"
 else
   log "Загружаю .cf через ibcmd infobase config load."
   compose exec -T onec-server "$IBCMD" infobase --dbms=PostgreSQL --db-server="postgres port=5432" --db-name="$DB" --db-user="$DB_USER" --db-pwd="$DB_PASS" config load "${AUTH[@]}" "$CONTAINER_FILE" 2>&1 | tee -a "$LOG"
