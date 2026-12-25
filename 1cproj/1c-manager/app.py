@@ -598,7 +598,8 @@ def do_action(body):
         filename = need(body, "filename", re.compile(r"^[A-Za-z0-9_.-]{1,180}\.(dt|cf)$", re.I), 190)
         kind = filename.rsplit(".", 1)[1].lower()
         new_base = bool(body.get("new_base"))
-        user, pwd = str(body.get("user", "")).strip(), str(body.get("pwd", ""))
+        # Новая ИБ создаётся без пользователей 1С: авторизация 1С при создании не нужна.
+        user, pwd = ("", "") if new_base else (str(body.get("user", "")).strip(), str(body.get("pwd", "")))
         # реквизиты PostgreSQL можно задать в панели; пустые — берутся из .env
         db_name = str(body.get("db_name") or ib).strip()
         if new_base and not re.fullmatch(r"[A-Za-z0-9_.-]{1,63}", db_name):
