@@ -29,10 +29,12 @@ if command -v systemctl >/dev/null 2>&1 && systemctl cat "$SERVICE" >/dev/null 2
   # журнала действующей службы, не печатая секрет в терминал.
   URL=""
   for _ in {1..30}; do
+    # Берём URL целиком из последней строки запуска службы: адрес, порт и токен.
     URL="$(journalctl -u "$SERVICE" -o cat --no-pager 2>/dev/null \
-      | grep -Eo 'http://[^[:space:]/]+:[0-9]+/\?token=[^[:space:]]+' \
-      | tail -n 1 || true)"
-    [[ -n "$URL" ]] && break
+      | sed -nE 's/.*(https?:\\/\\/[^[:space:]]+).*/\\1/p' \
+      | tail -n 1 | sed 's/[),;.]$//' || true)"
+    [[ "$URL" == http://* && "$URL" == *'?token='* ]] && break
+    URL=""
     sleep 1
   done
 
