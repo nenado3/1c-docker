@@ -144,7 +144,16 @@ else
   log "Перезапуск onec-server не требуется для обновления конфигурации .cf."
 fi
 AUTH=()
-if [[ -n "$USER_1C" ]]; then AUTH=(--user="$USER_1C" --password="$PASS_1C"); fi
+if [[ -n "$USER_1C" ]]; then
+  if [[ -n "$PASS_1C" ]]; then
+    log "Авторизация 1С: пользователь='$USER_1C'; пароль получен из веб-формы (длина: ${#PASS_1C} символов; значение скрыто)."
+  else
+    log "ВНИМАНИЕ: для пользователя 1С '$USER_1C' пароль не передан (пустое значение); ibcmd может запросить его интерактивно."
+  fi
+  AUTH=(--user="$USER_1C" --password="$PASS_1C")
+else
+  log "Авторизация 1С: пользователь не задан; параметры --user/--password не передаются."
+fi
 if [[ "$KIND" == dt ]]; then
   log "ВНИМАНИЕ: восстановление .dt полностью заменит содержимое ИБ '$IB'. Запускаю ibcmd restore --force."
   compose exec -T onec-server "$IBCMD" infobase --dbms=PostgreSQL --db-server="postgres port=5432" --db-name="$DB" --db-user="$DB_USER" --db-pwd="$DB_PASS" restore "${AUTH[@]}" --force "$CONTAINER_FILE" 2>&1 | tee -a "$LOG"
