@@ -31,7 +31,7 @@ if command -v systemctl >/dev/null 2>&1 && systemctl cat "$SERVICE" >/dev/null 2
   for _ in {1..30}; do
     # Берём URL целиком из последней строки запуска службы: адрес, порт и токен.
     URL="$(journalctl -u "$SERVICE" -o cat --no-pager 2>/dev/null \
-      | grep -Eo 'https?://[^[:space:]]+' \\
+      | grep -Eo 'https?://[^[:space:]]+' \
       | tail -n 1 | sed 's/[),;.]$//' || true)"
     [[ "$URL" == http://* && "$URL" == *'?token='* ]] && break
     URL=""
