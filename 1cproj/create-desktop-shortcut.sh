@@ -27,10 +27,9 @@ LAUNCHER="$DESKTOP_DIR/1С Docker.desktop"
 # Удаляем ярлык старого формата, который запускал отдельный экземпляр панели.
 rm -f "$DESKTOP_DIR/Менеджер 1С.desktop"
 
-# Desktop Entry передаёт команду bash -c одним аргументом.
-# Кавычки вокруг пути сохраняют корректную работу, даже если в нём есть пробелы.
-ESCAPED_PROJECT_DIR="${PROJECT_DIR//\\/\\\\}"
-ESCAPED_PROJECT_DIR="${ESCAPED_PROJECT_DIR//\\\"/\\\\\\\"}"
+# Запускаем gui.sh напрямую. Кавычки в Exec сохраняют путь с пробелами.
+ESCAPED_GUI_SCRIPT="${GUI_SCRIPT//\\\\/\\\\\\\\}"
+ESCAPED_GUI_SCRIPT="${ESCAPED_GUI_SCRIPT//\\\"/\\\\\\\"}"
 
 cat > "$LAUNCHER" <<EOF
 [Desktop Entry]
@@ -38,9 +37,9 @@ Version=1.0
 Type=Application
 Name=1С Docker
 Comment=Открыть веб-панель 1С Docker
-Exec=/bin/bash -c "cd \\"$ESCAPED_PROJECT_DIR\\" && exec ./gui.sh"
+Exec="/bin/bash" "$ESCAPED_GUI_SCRIPT"
 Icon=web-browser
-Terminal=false
+Terminal=true
 StartupNotify=true
 Categories=Development;System;Network;
 EOF
