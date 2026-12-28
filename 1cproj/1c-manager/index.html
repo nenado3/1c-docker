@@ -2781,6 +2781,7 @@ $('importNewBase').onchange = () => {
   $('import1cCredentials').hidden = creating;
   $('import1cPassword').hidden = creating;
   if (creating) $('importUser').value = $('importPwd').value = '';
+  $('importDbUser').value = $('importDbPwd').value = '';
   loadBaseCredentialsInto(currentImportTarget(), creating ? null : 'importUser',
     creating ? null : 'importPwd', 'importDbUser', 'importDbPwd');
   if (importYandexFile && importYandexFile.ib !== currentImportTarget()) {
