@@ -25,3 +25,5 @@ __pycache__/
 # Local automatic backup scheduler state
 **/.backup-schedule.json
 **/.backup-schedule.json.tmp
+**/base_credentials.json
+**/base_credentials.json.tmp
