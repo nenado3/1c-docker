@@ -3081,15 +3081,19 @@ $('updateUpload').onclick = async () => {
   $('updateStatus').textContent = file ? ('Загружаю конфигурацию ' + filename + '…') : ('Запускаю обновление из файла ' + filename + '…');
   try {
     const result = file ? await uploadFileWithProgress(file, 'update', ib) : remoteFile;
-    await runAction({action:'import_file', ib, filename:result.filename, new_base:false,
-                     user:$('updateUser').value, pwd:$('updatePwd').value,
-                     db_pwd:$('updateDbPwd').value});
+    const actionBody = {action:'import_file', ib, filename:result.filename, new_base:false,
+                        user:$('updateUser').value, pwd:$('updatePwd').value,
+                        db_pwd:$('updateDbPwd').value};
+    const actionResult = await api('/api/action', actionBody);
+    if (actionResult.error) throw new Error(actionResult.error);
+    if (!actionResult.job) throw new Error('Сервер не подтвердил запуск задачи обновления.');
+    followJob(actionResult.job, actionBody);
     $('updateDbPwd').value = '';
     $('updateFile').value = '';
     updateSelectedFile = null;
     updateYandexFile = null;
     $('updateYandexUrl').value = '';
-    $('updateStatus').textContent = 'Обновление передано на выполнение.';
+    $('updateStatus').textContent = 'Задача обновления запущена. Результат выполнения отображается внизу, в разделе «Консоль».';
     $('dlgUpdate').close();
   } catch (e) { $('updateStatus').textContent = 'Ошибка: ' + e.message; }
   finally { await refreshUpdateAvailability(); $('updateProgress').style.display = 'none'; }
