@@ -178,6 +178,19 @@ def parse_rac(text):
     return items
 
 
+
+def rac_infobase_details(infobase_id):
+    """Получает расширенные параметры ИБ, включая имя базы PostgreSQL."""
+    if not UUID_RE.fullmatch(str(infobase_id or "")):
+        return {}
+    command = RAC_PRE + '$R infobase info --cluster=$C --infobase="$1"'
+    result = dk("exec", "onec-server", "bash", "-c", command, "_", str(infobase_id))
+    if result.returncode != 0:
+        return {}
+    parsed = parse_rac(result.stdout)
+    return parsed[0] if parsed else {}
+
+
 def read_env(d):
     env, p = {}, os.path.join(d, ".env")
     if os.path.isfile(p):
@@ -1856,7 +1869,14 @@ def api_get(path, q):
         r = dk("exec", "onec-server", "bash", "-c", RAC[key], "_")
         if r.returncode != 0:
             return {"error": (r.stderr or r.stdout).strip() or "rac завершился с ошибкой", "items": []}
-        return {"items": parse_rac(r.stdout)}
+        items = parse_rac(r.stdout)
+        if key == "infobases":
+            # summary list содержит имя и UUID, но не всегда включает параметры СУБД.
+            # Запрашиваем полную информацию отдельно для каждой ИБ.
+            for item in items:
+                details = rac_infobase_details(item.get("infobase", ""))
+                item.update({k: v for k, v in details.items() if v})
+        return {"items": items}
     if path == "/api/pg":
         r = dk("exec", "onec-postgres", "runuser", "-u", "postgres", "--", "/usr/local/pgbin/psql", "-d", "postgres",
                "-At", "-F", "|", "-c",
