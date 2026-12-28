@@ -1951,37 +1951,6 @@ def api_get(path, q):
                 items.append({"name": d["Names"], "state": d.get("State", ""), "status": d.get("Status", ""),
                               "image": d.get("Image", ""), "ports": d.get("Ports", "")})
         return {"containers": sorted(items, key=lambda x: x["name"])}
-    if path == "/api/server_processes":
-        # docker top показывает процессы именно контейнера onec-server,
-        # а ps на хосте предоставляет текущие CPU/RAM и время запуска.
-        r = dk("top", "onec-server", "-eo",
-               "pid,ppid,user,stat,%cpu,%mem,etime,lstart,args", timeout=30)
-        if r.returncode:
-            raise RuntimeError((r.stderr or r.stdout).strip() or
-                               "не удалось получить процессы контейнера onec-server")
-        items = []
-        for line in r.stdout.splitlines()[1:]:
-            parts = line.strip().split(None, 12)
-            if len(parts) < 13:
-                continue
-            pid, ppid, user, state, cpu, memory, elapsed = parts[:7]
-            started = " ".join(parts[7:12])
-            command = parts[12]
-            try:
-                cpu_value = float(cpu.replace(",", "."))
-            except ValueError:
-                cpu_value = None
-            try:
-                memory_value = float(memory.replace(",", "."))
-            except ValueError:
-                memory_value = None
-            executable = command.split(None, 1)[0] if command else ""
-            name = os.path.basename(executable) or command or "процесс"
-            items.append({"pid": pid, "ppid": ppid, "user": user, "state": state,
-                          "cpu": cpu_value, "memory": memory_value, "elapsed": elapsed,
-                          "started": started, "name": name, "command": command})
-        items.sort(key=lambda item: item["cpu"] if item["cpu"] is not None else -1, reverse=True)
-        return {"container": "onec-server", "items": items}
     if path == "/api/container_stats":
         return {"items": collect_container_stats()}
     if path == "/api/container_history":
