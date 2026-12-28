@@ -51,6 +51,35 @@ def dk(*args, timeout=40):
 # ---------------- hourly container history ----------------
 container_history_lock = threading.Lock()
 CONTAINER_HISTORY_FILE = os.path.join(HERE, "container_stats_history.json")
+BASE_DESCRIPTIONS_FILE = os.path.join(HERE, "base_descriptions.json")
+
+
+def load_base_descriptions():
+    try:
+        with open(BASE_DESCRIPTIONS_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_base_description(name, description):
+    name = str(name or "").strip()
+    description = str(description or "").strip()
+    if not NAME_RE.fullmatch(name):
+        raise ValueError("недопустимое имя информационной базы")
+    if len(description) > 1000 or any(ord(ch) < 32 and ch not in "\\n\\t" for ch in description):
+        raise ValueError("описание должно быть не длиннее 1000 символов и не содержать управляющих символов")
+    data = load_base_descriptions()
+    if description:
+        data[name] = description
+    else:
+        data.pop(name, None)
+    tmp = BASE_DESCRIPTIONS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, BASE_DESCRIPTIONS_FILE)
+    return {"ok": True, "name": name}
 
 
 def collect_container_stats():
@@ -1927,6 +1956,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/":
                 html = open(os.path.join(HERE, "index.html"), "rb").read()
                 return self._send(200, html, "text/html; charset=utf-8")
+            if u.path == "/api/base_descriptions":
+                return self._send(200, {"items": load_base_descriptions()})
             if u.path == "/download":
                 kind, name = q.get("dir", [""])[0], q.get("name", [""])[0]
                 # name может быть с вложенными папками (backup просматриваются на веб целиком);
@@ -1969,6 +2000,11 @@ class H(BaseHTTPRequestHandler):
             return self._send(403, {"error": "доступ запрещён"})
         try:
             n = int(self.headers.get("Content-Length") or 0)
+            if u.path == "/api/base_descriptions":
+                if n <= 0 or n > 4096:
+                    return self._send(400, {"error": "некорректный запрос описания базы"})
+                payload = json.loads(self.rfile.read(n).decode("utf-8"))
+                return self._send(200, save_base_description(payload.get("name"), payload.get("description", "")))
             if u.path == "/api/yandex_dt":
                 if n <= 0 or n > 8192:
                     return self._send(400, {"error": "передайте ссылку на публичный файл Яндекс Диска"})
