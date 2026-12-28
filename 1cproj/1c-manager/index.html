@@ -2153,6 +2153,7 @@ document.addEventListener('click', async e => {
     $('dropPwd').value = '';
     $('dlgDrop').dataset.id = t.dataset.drop;
     $('dlgDrop').showModal();
+    loadBaseCredentialsInto(t.dataset.name, 'dropUser', 'dropPwd');
     return;
   }
   if (t.dataset.baseAllowUser) {
@@ -2164,6 +2165,7 @@ document.addEventListener('click', async e => {
     $('allowOneUserAdmin').value = '';
     $('allowOneUserPassword').value = '';
     $('allowOneUserStatus').textContent = '';
+    loadBaseCredentialsInto(dlg.dataset.name, 'allowOneUserAdmin', 'allowOneUserPassword');
     const bytes = crypto.getRandomValues(new Uint8Array(12));
     $('allowOneUserCode').value = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
     dlg.showModal();
@@ -2180,6 +2182,7 @@ document.addEventListener('click', async e => {
     $('baseLockUser').value = '';
     $('baseLockPassword').value = '';
     $('baseLockStatus').textContent = '';
+    loadBaseCredentialsInto(dlg.dataset.name, 'baseLockUser', 'baseLockPassword');
     $('baseLockSubmit').textContent = locked ? 'Заблокировать базу' : 'Разблокировать базу';
     $('baseLockSubmit').className = 'b ' + (locked ? 'red' : 'green');
     dlg.showModal();
