@@ -483,9 +483,6 @@ input[type="checkbox"],input[type="radio"]{
 .password-toggle-btn{flex:0 0 42px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);cursor:pointer;padding:0 8px;}
 .password-toggle-btn:hover{background:var(--hover,var(--line));}
 .password-toggle-btn svg{width:18px;height:18px;}
-.server-processes-scroll{max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:8px}
-.server-processes-scroll table{margin:0;min-width:1050px}
-.server-processes-scroll thead th{position:sticky;top:0;z-index:1;background:var(--card)}
 </style>
 </head>
 <body>
@@ -554,16 +551,6 @@ input[type="checkbox"],input[type="radio"]{
     </div>
     <div id="logs" class="logs" style="display:none"></div>
 
-    <div class="row" style="justify-content:space-between;align-items:center;margin-top:22px">
-      <h2 style="margin:0">Процессы сервера 1С</h2>
-      <button class="b sec" id="refreshServerProcesses" type="button">Обновить</button>
-    </div>
-    <p id="serverProcessesStatus" class="mut">Загрузка списка процессов контейнера onec-server…</p>
-    <div class="server-processes-scroll">
-      <table><thead><tr><th>Процесс</th><th>PID</th><th>Пользователь</th><th>Запущен</th><th>Работает</th><th>CPU</th><th>RAM</th><th>Команда</th></tr></thead>
-        <tbody id="serverProcessesBody"><tr><td colspan="8" class="mut">Загрузка…</td></tr></tbody>
-      </table>
-    </div>
   </section>
 
   <section id="t-bases">
@@ -1298,40 +1285,6 @@ async function loadContainerMetrics() {
       Math.max(0, (containerLiveSamples.length - 1) * 15) + ' сек. · обновление каждые 15 секунд.';
     drawContainerChart('containerCpuChart', 'containerCpuLegend', 'cpu', null);
     drawContainerChart('containerMemoryChart', 'containerMemoryLegend', 'memory_percent', 100);
-  }
-}
-
-let serverProcessesRequestPending = false;
-async function loadServerProcesses() {
-  const status = $('serverProcessesStatus'), body = $('serverProcessesBody');
-  if (!status || !body || serverProcessesRequestPending) return;
-  serverProcessesRequestPending = true;
-  try {
-    const result = await api('/api/server_processes');
-    if (result.error) {
-      status.textContent = 'Не удалось получить процессы: ' + result.error;
-      body.innerHTML = '<tr><td colspan="8" class="mut">Данные недоступны</td></tr>';
-      return;
-    }
-    const items = result.items || [];
-    status.textContent = 'Контейнер: ' + (result.container || 'onec-server') +
-      ' · процессов: ' + items.length + ' · обновлено: ' +
-      new Date().toLocaleTimeString('ru-RU');
-    body.innerHTML = items.length ? items.map(item =>
-      '<tr><td><b>' + esc(item.name || '—') + '</b><div class="mut mono">PID ' + esc(item.pid || '—') +
-      '</div></td><td class="mono">' + esc(item.pid || '—') + '</td>' +
-      '<td>' + esc(item.user || '—') + '</td><td>' + esc(item.started || '—') + '</td>' +
-      '<td class="mono">' + esc(item.elapsed || '—') + '</td>' +
-      '<td class="mono">' + (Number.isFinite(item.cpu) ? item.cpu.toFixed(1) + '%' : '—') + '</td>' +
-      '<td class="mono">' + (Number.isFinite(item.memory) ? item.memory.toFixed(1) + '%' : '—') + '</td>' +
-      '<td class="mono" style="max-width:420px;white-space:normal;overflow-wrap:anywhere" title="' +
-      esc(item.command || '') + '">' + esc(item.command || '—') + '</td></tr>'
-    ).join('') : '<tr><td colspan="8" class="mut">В контейнере onec-server процессы не найдены.</td></tr>';
-  } catch (error) {
-    status.textContent = 'Ошибка загрузки процессов: ' + error.message;
-    body.innerHTML = '<tr><td colspan="8" class="mut">Данные недоступны</td></tr>';
-  } finally {
-    serverProcessesRequestPending = false;
   }
 }
 
@@ -2108,12 +2061,8 @@ async function init() {
   }
   $('showContainerHistory').addEventListener('click', loadContainerHistory);
   $('resetContainerHistory').addEventListener('click', resetContainerHistory);
-  $('refreshServerProcesses').addEventListener('click', loadServerProcesses);
   setInterval(() => {
     if (curTab === 'containers') loadContainerMetrics();
-  }, 15000);
-  setInterval(() => {
-    if (curTab === 'containers') loadServerProcesses();
   }, 15000);
   const s = await api('/api/status');
   state = s;
@@ -2127,7 +2076,6 @@ async function init() {
       '<span class="mono">sudo usermod -aG docker $USER</span>, затем перезайдите в систему и запустите панель снова.';
   }
   loadTab('containers');
-  loadServerProcesses();
 }
 
 document.querySelectorAll('#tabs button').forEach(btn => btn.onclick = () => {
