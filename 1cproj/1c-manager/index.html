@@ -2097,6 +2097,13 @@ document.addEventListener('click', async e => {
       $('baseSettingsContent').innerHTML = window.baseSettingsMarkup?.[baseName] || '';
       const refreshedStatus = $('baseSettingsDescriptionStatus');
       if (refreshedStatus) refreshedStatus.textContent = 'Описание сохранено';
+      const savedCredentials = await api('/api/base_credentials?name=' + encodeURIComponent(baseName));
+      if (!savedCredentials.error) {
+        $('baseSettingsUser').value = savedCredentials.username || '';
+        $('baseSettingsCredentialsStatus').textContent = savedCredentials.has_password
+          ? 'Пароль сохранён. Пустое поле оставляет его без изменений.'
+          : 'Пароль ещё не сохранён.';
+      }
     } catch (err) {
       if (status) status.textContent = 'Ошибка: ' + err.message;
     } finally {
