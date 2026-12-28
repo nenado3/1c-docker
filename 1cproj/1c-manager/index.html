@@ -985,6 +985,13 @@ input[type="checkbox"],input[type="radio"]{
     <button class="b" id="baseLockSubmit" type="button">Продолжить</button>
   </div>
 </dialog>
+<dialog id="dlgBaseSettings" style="width:min(92vw,480px);max-width:480px">
+  <h3 id="baseSettingsTitle" style="margin-top:0">Настройки базы</h3>
+  <div id="baseSettingsContent" class="row" style="flex-wrap:wrap;gap:8px"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:16px">
+    <button class="b sec" type="button" data-base-settings-close>Закрыть</button>
+  </div>
+</dialog>
 <dialog id="dlgAllowOneUser" aria-labelledby="allowOneUserTitle" style="width:min(480px,calc(100vw - 28px));max-width:480px">
   <div class="base-lock-head"><h3 id="allowOneUserTitle">Разрешить вход одному пользователю</h3></div>
   <div class="base-lock-body">
@@ -1383,6 +1390,7 @@ async function loadBases() {
 
   const published = new Set((web.published || []).map(x => String(x).toLowerCase()));
   const webChecks = web.checks || {};
+  window.baseSettingsMarkup = {};
   $('bBody').innerHTML = items.length ? items.map(i => {
     const isPublished = published.has(String(i.name).toLowerCase());
     const check = webChecks[i.name] || {};
@@ -1411,10 +1419,12 @@ async function loadBases() {
       ? '<button class="b green" data-base-lock="' + esc(i.infobase) + '" data-base-name="' + esc(i.name) + '" data-locked="false">Разблокировать базу</button> ' +
         '<button class="b sec" data-base-allow-user="' + esc(i.infobase) + '" data-base-name="' + esc(i.name) + '">Разрешить вход одному пользователю</button>'
       : '<button class="b red" data-base-lock="' + esc(i.infobase) + '" data-base-name="' + esc(i.name) + '" data-locked="true">Заблокировать базу</button>');
-    return '<tr><td><b>' + esc(i.name) + '</b></td><td class="mono">' + esc(i.infobase) + '</td><td>' + esc(savedDescriptions[i.name] || i.descr || '') +
-      '</td><td>' + webBadge + ' ' + webAction + ' ' + openWeb + ' ' + lockAction +
+    window.baseSettingsMarkup[i.name] = webAction + ' ' + lockAction +
       '<button class="b sec" data-dump="' + esc(i.name) + '">Выгрузить .dt</button>' +
-      '<button class="b red" data-drop="' + esc(i.infobase) + '" data-name="' + esc(i.name) + '">Удалить</button></td></tr>';
+      '<button class="b red" data-drop="' + esc(i.infobase) + '" data-name="' + esc(i.name) + '">Удалить</button>';
+    return '<tr><td><b>' + esc(i.name) + '</b></td><td class="mono">' + esc(i.infobase) + '</td><td>' + esc(savedDescriptions[i.name] || i.descr || '') +
+      '</td><td>' + webBadge + ' ' + openWeb + ' ' +
+      '<button type="button" class="b sec" data-base-settings="' + esc(i.name) + '">Настройки</button></td></tr>';
   }).join('') : '<tr><td colspan="4" class="mut">Баз нет</td></tr>';
 
   const sess = await api('/api/sessions');
@@ -1991,6 +2001,14 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
   // Открываем URL программно из пользовательского клика, а не полагаемся
   // на преобразование href браузером/расширениями. Схема всегда http:.
+  if (t.dataset.baseSettings) {
+    const baseName = t.dataset.baseSettings;
+    $('baseSettingsTitle').textContent = 'Настройки базы: ' + baseName;
+    $('baseSettingsContent').innerHTML = window.baseSettingsMarkup?.[baseName] || '<span class="mut">Настройки недоступны. Обновите список баз.</span>';
+    $('dlgBaseSettings').showModal();
+    return;
+  }
+  if (t.hasAttribute('data-base-settings-close')) { $('dlgBaseSettings').close(); return; }
   if (t.dataset.openWeb) {
     const target = new URL(t.dataset.openWeb, window.location.href);
     target.protocol = 'http:';
