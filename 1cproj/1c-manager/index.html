@@ -2685,6 +2685,7 @@ $('importNewBase').onchange = () => {
   $('importNewBaseFields').hidden = !creating;
   $('importExistingBaseFields').hidden = creating;
   $('import1cCredentials').hidden = creating;
+  $('import1cPassword').hidden = creating;
   if (creating) $('importUser').value = $('importPwd').value = '';
   if (importYandexFile && importYandexFile.ib !== currentImportTarget()) {
     importYandexFile = null;
