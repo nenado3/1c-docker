@@ -2015,10 +2015,10 @@ def api_get(path, q):
     if path == "/api/pg":
         r = dk("exec", "onec-postgres", "runuser", "-u", "postgres", "--", "/usr/local/pgbin/psql", "-d", "postgres",
                "-At", "-F", "|", "-c",
-               "SELECT datname, pg_size_pretty(pg_database_size(datname)) FROM pg_database WHERE NOT datistemplate ORDER BY 1")
+               "SELECT datname, pg_size_pretty(pg_database_size(datname)), pg_get_userbyid(datdba) FROM pg_database WHERE NOT datistemplate ORDER BY 1")
         if r.returncode != 0:
             return {"error": (r.stderr or r.stdout).strip(), "items": []}
-        items = [dict(zip(("name", "size"), l.split("|", 1))) for l in r.stdout.splitlines() if "|" in l]
+        items = [dict(zip(("name", "size", "owner"), l.split("|", 2))) for l in r.stdout.splitlines() if l.count("|") >= 2]
         roles_sql = """
             SELECT r.rolname,
                    r.rolsuper::text,
