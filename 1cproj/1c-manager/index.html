@@ -1401,45 +1401,6 @@ async function refreshDumpSessions() {
 }
 
 async function loadBases() {
-  const target = window.baseActivityTarget;
-  if (!target) return;
-  $('baseActivityLoad').textContent = 'Обновляю данные…';
-  $('baseActivityBody').innerHTML = '<tr><td colspan="6" class="mut">Загрузка…</td></tr>';
-  const [sessionsResult, statsResult] = await Promise.all([
-    api('/api/sessions'), api('/api/container_stats')
-  ]);
-  if (sessionsResult.error) {
-    $('baseActivityLoad').textContent = 'Не удалось получить список активности: ' + sessionsResult.error;
-    $('baseActivityBody').innerHTML = '<tr><td colspan="6" class="mut">Данные недоступны</td></tr>';
-    return;
-  }
-  const sessions = (sessionsResult.items || []).filter(x => String(x.infobase || '') === String(target.id));
-  const serverStats = (statsResult.items || []).find(x => x.name === 'onec-server');
-  const sharedLoad = serverStats
-    ? 'Сервер 1С: CPU ' + (serverStats.cpu == null ? '—' : serverStats.cpu + '%') +
-      ', RAM ' + (serverStats.memory || '—') + (serverStats.memory_percent == null ? '' : ' (' + serverStats.memory_percent + '%)')
-    : 'Нагрузка сервера недоступна' + (statsResult.error ? ': ' + statsResult.error : '');
-  $('baseActivityLoad').textContent = sessions.length
-    ? 'Активных сеансов и фоновых подключений: ' + sessions.length + '. ' + sharedLoad
-    : 'Активных сеансов и фоновых подключений нет. ' + sharedLoad;
-  const truthy = value => ['yes', 'true', '1', 'да'].includes(String(value || '').trim().toLowerCase());
-  const statusOf = x => truthy(x.hibernate) || truthy(x['hibernate-session']) ? 'Спящий'
-    : (truthy(x['blocked-by-ls']) || truthy(x['blocked-by-dbms']) ? 'Заблокирован' : 'Активен');
-  $('baseActivityBody').innerHTML = sessions.length ? sessions.map(x => {
-    const client = x['client-ip'] || x['client_ip'] || x.host || '—';
-    const kind = String(x['app-id'] || 'Неизвестно');
-    const isBackground = kind === 'BackgroundJob';
-    return '<tr><td><b>' + esc(isBackground ? 'Фоновое задание' : kind) + '</b>' +
-      '<div class="mut mono" style="font-size:11px;word-break:break-all">' + esc(x.session || '') + '</div></td>' +
-      '<td>' + esc(x['user-name'] || '—') + '</td><td>' + esc(x['started-at'] || '—') + '</td>' +
-      '<td class="mono">' + esc(client) + '</td><td><span class="badge ' + (statusOf(x) === 'Активен' ? 'ok' : 'warn') + '">' + statusOf(x) + '</span></td>' +
-      '<td class="mut">Общая нагрузка сервера</td></tr>';
-  }).join('') : '<tr><td colspan="6" class="mut">Для этой базы активных сеансов нет</td></tr>';
-}
-$('baseActivityRefresh').onclick = refreshBaseActivity;
-$('baseActivityClose').onclick = () => $('dlgBaseActivity').close();
-
-async function loadBases() {
   const [r, web, apache, descriptions] = await Promise.all([
     api('/api/infobases'), api('/api/web_status'), api('/api/apache_status'), api('/api/base_descriptions')
   ]);
