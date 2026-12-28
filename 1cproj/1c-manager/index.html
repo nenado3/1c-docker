@@ -1327,13 +1327,18 @@ async function loadLogs() {
   const el = $('logs'); el.textContent = r.error ? 'ОШИБКА: ' + r.error : (r.text || '(пусто)'); el.scrollTop = el.scrollHeight;
 }
 
-async function loadBaseCredentialsInto(baseName, userFieldId, passwordFieldId) {
+async function loadBaseCredentialsInto(baseName, userFieldId, passwordFieldId, dbUserFieldId, dbPasswordFieldId) {
   if (!baseName) return;
   const result = await api('/api/base_credentials?name=' + encodeURIComponent(baseName));
   if (result.error) return;
-  const userField = $(userFieldId), passwordField = $(passwordFieldId);
+  const userField = userFieldId ? $(userFieldId) : null;
+  const passwordField = passwordFieldId ? $(passwordFieldId) : null;
+  const dbUserField = dbUserFieldId ? $(dbUserFieldId) : null;
+  const dbPasswordField = dbPasswordFieldId ? $(dbPasswordFieldId) : null;
   if (userField && !userField.value) userField.value = result.username || '';
   if (passwordField && !passwordField.value) passwordField.value = result.password || '';
+  if (dbUserField && !dbUserField.value) dbUserField.value = result.db_username || '';
+  if (dbPasswordField && !dbPasswordField.value) dbPasswordField.value = result.db_password || '';
 }
 
 async function refreshDumpSessions() {
@@ -1442,11 +1447,18 @@ async function loadBases() {
         '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button class="b" data-save-base-description="' + esc(i.name) + '">Сохранить описание</button><span id="baseSettingsDescriptionStatus" class="mut" role="status"></span></div>' +
       '</div>' +
       '<div style="border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:9px">' +
-        '<b>Учётные данные 1С по умолчанию</b>' +
-        '<div><label for="baseSettingsUser">Пользователь 1С</label><input id="baseSettingsUser" autocomplete="username" placeholder="Например, Администратор"></div>' +
-        '<div><label for="baseSettingsPassword">Пароль 1С</label><input id="baseSettingsPassword" type="password" autocomplete="new-password" placeholder="Оставьте пустым, чтобы не менять сохранённый пароль"></div>' +
-        '<label style="display:flex;align-items:center;gap:8px"><input id="baseSettingsClearPassword" type="checkbox" style="width:auto"> Удалить сохранённый пароль</label>' +
-        '<p class="mut" style="font-size:12px;margin:0">Будут автоматически использоваться при выгрузке .dt/.cf, загрузке и обновлении базы, а также при административных действиях. Ручные данные операции имеют приоритет.</p>' +
+        '<b>Учётные данные по умолчанию</b>' +
+        '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px">' +
+          '<div><label for="baseSettingsUser">Пользователь 1С</label><input id="baseSettingsUser" autocomplete="username" placeholder="Администратор" style="width:100%;box-sizing:border-box"></div>' +
+          '<div><label for="baseSettingsPassword">Пароль 1С</label><input id="baseSettingsPassword" type="password" autocomplete="new-password" placeholder="Пароль 1С" style="width:100%;box-sizing:border-box"></div>' +
+          '<div><label for="baseSettingsPgUser">Пользователь PostgreSQL</label><input id="baseSettingsPgUser" autocomplete="off" placeholder="postgres" style="width:100%;box-sizing:border-box"></div>' +
+          '<div><label for="baseSettingsPgPassword">Пароль PostgreSQL</label><input id="baseSettingsPgPassword" type="password" autocomplete="new-password" placeholder="Пароль PostgreSQL" style="width:100%;box-sizing:border-box"></div>' +
+        '</div>' +
+        '<div style="display:flex;gap:14px;flex-wrap:wrap">' +
+          '<label style="display:flex;align-items:center;gap:8px"><input id="baseSettingsClearPassword" type="checkbox" style="width:auto"> Удалить пароль 1С</label>' +
+          '<label style="display:flex;align-items:center;gap:8px"><input id="baseSettingsClearPgPassword" type="checkbox" style="width:auto"> Удалить пароль PostgreSQL</label>' +
+        '</div>' +
+        '<p class="mut" style="font-size:12px;margin:0">Логины и пароли подставляются при соответствующих операциях с этой базой. Ручные данные операции имеют приоритет. Пароль оставьте пустым, чтобы сохранить ранее заданный.</p>' +
         '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button class="b" data-save-base-credentials="' + esc(i.name) + '">Сохранить доступы</button><span id="baseSettingsCredentialsStatus" class="mut" role="status"></span></div>' +
       '</div>' +
       '<div style="border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:9px">' +
@@ -2049,10 +2061,14 @@ document.addEventListener('click', async e => {
     if (!credentials.error) {
       $('baseSettingsUser').value = credentials.username || '';
       $('baseSettingsPassword').value = '';
+      $('baseSettingsPgUser').value = credentials.db_username || '';
+      $('baseSettingsPgPassword').value = '';
       $('baseSettingsClearPassword').checked = false;
-      $('baseSettingsCredentialsStatus').textContent = credentials.has_password
-        ? 'Пароль сохранён. Пустое поле оставляет его без изменений.'
-        : 'Пароль ещё не сохранён.';
+      $('baseSettingsClearPgPassword').checked = false;
+      $('baseSettingsCredentialsStatus').textContent =
+        (credentials.has_password ? 'Пароль 1С сохранён' : 'Пароль 1С не задан') + ' · ' +
+        (credentials.has_db_password ? 'пароль PostgreSQL сохранён' : 'пароль PostgreSQL не задан') +
+        '. Пустые поля оставляют сохранённые пароли без изменений.';
     } else {
       $('baseSettingsCredentialsStatus').textContent = 'Не удалось загрузить доступы: ' + credentials.error;
     }
@@ -2068,14 +2084,19 @@ document.addEventListener('click', async e => {
         name:baseName,
         username:$('baseSettingsUser').value.trim(),
         password:$('baseSettingsPassword').value,
-        clear_password:$('baseSettingsClearPassword').checked
+        clear_password:$('baseSettingsClearPassword').checked,
+        db_username:$('baseSettingsPgUser').value.trim(),
+        db_password:$('baseSettingsPgPassword').value,
+        clear_db_password:$('baseSettingsClearPgPassword').checked
       });
       if (result.error) throw new Error(result.error);
       $('baseSettingsPassword').value = '';
+      $('baseSettingsPgPassword').value = '';
       $('baseSettingsClearPassword').checked = false;
-      if (status) status.textContent = result.has_password
-        ? 'Доступы сохранены. Пароль хранится локально на сервере.'
-        : 'Логин сохранён. Пароль не задан.';
+      $('baseSettingsClearPgPassword').checked = false;
+      if (status) status.textContent = 'Доступы сохранены. ' +
+        (result.has_password ? 'Пароль 1С задан; ' : 'Пароль 1С не задан; ') +
+        (result.has_db_password ? 'пароль PostgreSQL задан.' : 'пароль PostgreSQL не задан.');
     } catch (err) {
       if (status) status.textContent = 'Ошибка: ' + err.message;
     } finally {
@@ -2100,9 +2121,11 @@ document.addEventListener('click', async e => {
       const savedCredentials = await api('/api/base_credentials?name=' + encodeURIComponent(baseName));
       if (!savedCredentials.error) {
         $('baseSettingsUser').value = savedCredentials.username || '';
-        $('baseSettingsCredentialsStatus').textContent = savedCredentials.has_password
-          ? 'Пароль сохранён. Пустое поле оставляет его без изменений.'
-          : 'Пароль ещё не сохранён.';
+        $('baseSettingsPgUser').value = savedCredentials.db_username || '';
+        $('baseSettingsCredentialsStatus').textContent =
+          (savedCredentials.has_password ? 'Пароль 1С сохранён' : 'Пароль 1С не задан') + ' · ' +
+          (savedCredentials.has_db_password ? 'пароль PostgreSQL сохранён' : 'пароль PostgreSQL не задан') +
+          '. Пустые поля оставляют сохранённые пароли без изменений.';
       }
     } catch (err) {
       if (status) status.textContent = 'Ошибка: ' + err.message;
@@ -2758,7 +2781,8 @@ $('importNewBase').onchange = () => {
   $('import1cCredentials').hidden = creating;
   $('import1cPassword').hidden = creating;
   if (creating) $('importUser').value = $('importPwd').value = '';
-  else loadBaseCredentialsInto($('importBase').value, 'importUser', 'importPwd');
+  loadBaseCredentialsInto(currentImportTarget(), creating ? null : 'importUser',
+    creating ? null : 'importPwd', 'importDbUser', 'importDbPwd');
   if (importYandexFile && importYandexFile.ib !== currentImportTarget()) {
     importYandexFile = null;
     $('importStatus').textContent = 'Целевая база изменена. Скачайте архив с Яндекс Диска заново.';
@@ -2770,13 +2794,20 @@ $('importBase').onchange = async () => {
     $('importStatus').textContent = 'Целевая база изменена. Скачайте архив с Яндекс Диска заново.';
   }
   $('importUser').value = $('importPwd').value = '';
-  if (!$('importNewBase').checked) await loadBaseCredentialsInto($('importBase').value, 'importUser', 'importPwd');
+  $('importDbUser').value = $('importDbPwd').value = '';
+  await loadBaseCredentialsInto(currentImportTarget(),
+    $('importNewBase').checked ? null : 'importUser',
+    $('importNewBase').checked ? null : 'importPwd', 'importDbUser', 'importDbPwd');
 };
 $('importNewIb').oninput = () => {
   if (importYandexFile && importYandexFile.ib !== currentImportTarget()) {
     importYandexFile = null;
     $('importStatus').textContent = 'Целевая база изменена. Скачайте архив с Яндекс Диска заново.';
   }
+};
+$('importNewIb').onchange = () => {
+  $('importDbUser').value = $('importDbPwd').value = '';
+  loadBaseCredentialsInto(currentImportTarget(), null, null, 'importDbUser', 'importDbPwd');
 };
 async function saveImportDescription(name) {
   const result = await api('/api/base_descriptions', {name, description:$('importDescription').value});
