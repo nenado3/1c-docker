@@ -466,7 +466,7 @@ input[type="checkbox"],input[type="radio"]{
 .container-base small{display:block;color:var(--mut);margin-top:3px}
 
 /* Описание базы: на всю ширину, высота растёт по содержимому. */
-#importDescription{display:block;width:100%;max-width:100%;min-width:100%;box-sizing:border-box;resize:none;overflow-y:hidden;white-space:pre-wrap;overflow-wrap:anywhere;}
+#importDescription{display:block;width:100%;max-width:100%;min-width:100%;min-height:3em;height:3em;box-sizing:border-box;resize:none;overflow-y:hidden;white-space:pre-wrap;overflow-wrap:anywhere;}
 .password-toggle-wrap{display:flex;align-items:stretch;gap:6px;width:100%;min-width:0;}
 .password-toggle-wrap>input{flex:1 1 auto;min-width:0;width:100%;box-sizing:border-box;}
 .password-toggle-btn{flex:0 0 42px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);cursor:pointer;padding:0 8px;}
@@ -848,7 +848,7 @@ input[type="checkbox"],input[type="radio"]{
         <label>Существующая информационная база 1С</label>
         <select id="importBase" aria-label="Информационная база"><option value="">Сначала загрузите список баз</option></select>
       </div>
-      <div style="margin-top:10px"><label for="importDescription">Описание информационной базы</label><textarea id="importDescription" maxlength="1000" rows="2" placeholder="Краткое описание назначения базы"></textarea></div>
+      <div style="margin-top:10px"><label for="importDescription">Описание информационной базы</label><textarea id="importDescription" maxlength="1000" rows="1" placeholder="Краткое описание назначения базы"></textarea></div>
     </div>
     <div class="import-group">
       <div class="import-group-title"><span class="import-step">2</span> Архив информационной базы</div>
@@ -2801,7 +2801,8 @@ function autosizeBaseDescription() {
   const field = document.getElementById('importDescription');
   if (!field) return;
   field.style.height = 'auto';
-  field.style.height = field.scrollHeight + 'px';
+  const minHeight = parseFloat(getComputedStyle(field).minHeight) || 0;
+  field.style.height = Math.max(field.scrollHeight, minHeight) + 'px';
 }
 const baseDescriptionField = document.getElementById('importDescription');
 if (baseDescriptionField) {
