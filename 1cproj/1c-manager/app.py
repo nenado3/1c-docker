@@ -179,16 +179,48 @@ def parse_rac(text):
 
 
 
-def rac_infobase_details(infobase_id):
-    """Получает расширенные параметры ИБ, включая имя базы PostgreSQL."""
+def rac_infobase_details(infobase_id, infobase_name=""):
+    """Получает параметры ИБ, используя сохранённые учётные данные при необходимости."""
     if not UUID_RE.fullmatch(str(infobase_id or "")):
         return {}
-    command = RAC_PRE + '$R infobase info --cluster=$C --infobase="$1"'
-    result = dk("exec", "onec-server", "bash", "-c", command, "_", str(infobase_id))
-    if result.returncode != 0:
-        return {}
-    parsed = parse_rac(result.stdout)
-    return parsed[0] if parsed else {}
+
+    # Сначала пробуем запрос без авторизации в самой ИБ. Если RAC требует
+    # администратора ИБ, используем уже сохранённые для этой базы реквизиты
+    # расписаний резервного копирования или обновления.
+    credentials = []
+    if infobase_name:
+        with backup_schedule_lock:
+            backup_credential = dict((backup_schedule.get("credentials") or {}).get(infobase_name, {}))
+        with update_schedule_lock:
+            update_credential = dict((update_schedule.get("credentials") or {}).get(infobase_name, {}))
+            if not update_credential:
+                update_credential = {
+                    "username": update_schedule.get("username", ""),
+                    "password": update_schedule.get("password", "")
+                }
+        for item in (backup_credential, update_credential):
+            username = str(item.get("username") or "").strip()
+            password = str(item.get("password") or "")
+            if username or password:
+                pair = (username, password)
+                if pair not in credentials:
+                    credentials.append(pair)
+
+    for username, password in [("", "")] + credentials:
+        command = RAC_PRE + (
+            'if [ -n "$2" ] || [ -n "$3" ]; then '
+            '$R infobase info --cluster=$C --infobase="$1" '
+            '--infobase-user="$2" --infobase-pwd="$3"; '
+            'else $R infobase info --cluster=$C --infobase="$1"; fi'
+        )
+        result = dk("exec", "onec-server", "bash", "-c", command, "_",
+                    str(infobase_id), username, password)
+        if result.returncode != 0:
+            continue
+        parsed = parse_rac(result.stdout)
+        if parsed and parsed[0].get("db-name"):
+            return parsed[0]
+    return {}
 
 
 def read_env(d):
@@ -1874,7 +1906,7 @@ def api_get(path, q):
             # summary list содержит имя и UUID, но не всегда включает параметры СУБД.
             # Запрашиваем полную информацию отдельно для каждой ИБ.
             for item in items:
-                details = rac_infobase_details(item.get("infobase", ""))
+                details = rac_infobase_details(item.get("infobase", ""), item.get("name", ""))
                 item.update({k: v for k, v in details.items() if v})
         return {"items": items}
     if path == "/api/pg":
