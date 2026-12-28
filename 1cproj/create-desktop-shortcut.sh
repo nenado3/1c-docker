@@ -39,7 +39,7 @@ Name=1С Docker
 Comment=Открыть веб-панель 1С Docker
 Exec="/bin/bash" "$ESCAPED_GUI_SCRIPT"
 Icon=web-browser
-Terminal=true
+Terminal=false
 StartupNotify=true
 Categories=Development;System;Network;
 EOF
