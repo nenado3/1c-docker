@@ -2615,7 +2615,12 @@ document.addEventListener('click', e => {
   if (e.target.closest('#chooseBackupDir')) openBackupPicker();
 });
 $('openImport').onclick = () => { $('dlgImport').showModal(); };
-$('openUpdate').onclick = () => { $('dlgUpdate').showModal(); refreshUpdateAvailability(); };
+$('openUpdate').onclick = async () => {
+  $('dlgUpdate').showModal();
+  const ib = $('updateBase').value;
+  if (ib) await loadBaseCredentialsInto(ib, 'updateUser', 'updatePwd', null, 'updateDbPwd');
+  refreshUpdateAvailability();
+};
 $('updateCancel').onclick = () => $('dlgUpdate').close();
 $('importCancel').onclick = () => $('dlgImport').close();
 $('dtCancel').onclick = () => $('dlgDt').close(); $('dCancel').onclick = () => $('dlgDump').close();
@@ -3008,8 +3013,10 @@ $('updateBase').onchange = async () => {
     updateYandexFile = null;
     $('updateStatus').textContent = 'База изменена. Скачайте файл с Яндекс Диска заново для выбранной базы.';
   }
-  $('updateUser').value = $('updatePwd').value = '';
-  await loadBaseCredentialsInto($('updateBase').value, 'updateUser', 'updatePwd');
+  // При смене ИБ очищаем реквизиты предыдущей базы и подставляем сохранённые,
+  // включая пароль PostgreSQL.
+  $('updateUser').value = $('updatePwd').value = $('updateDbPwd').value = '';
+  await loadBaseCredentialsInto($('updateBase').value, 'updateUser', 'updatePwd', null, 'updateDbPwd');
   await refreshUpdateAvailability();
 };
 setInterval(() => {
