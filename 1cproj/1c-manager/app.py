@@ -68,7 +68,7 @@ def save_base_description(name, description):
     description = str(description or "").strip()
     if not NAME_RE.fullmatch(name):
         raise ValueError("недопустимое имя информационной базы")
-    if len(description) > 1000 or any(ord(ch) < 32 and ch not in "\\n\\t" for ch in description):
+    if len(description) > 1000 or any(ord(ch) < 32 and ch not in "\n\t" for ch in description):
         raise ValueError("описание должно быть не длиннее 1000 символов и не содержать управляющих символов")
     data = load_base_descriptions()
     if description:
