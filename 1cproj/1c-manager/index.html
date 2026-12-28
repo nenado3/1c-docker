@@ -1410,7 +1410,14 @@ async function loadBases() {
   const items = r.items || [];
   const savedDescriptions = descriptions.items || {};
   $('importBase').innerHTML = items.length ? '<option value="">Выберите базу</option>' + items.map(i => '<option value="' + esc(i.name) + '">' + esc(i.name) + '</option>').join('') : '<option value="">Нет доступных баз</option>';
+  // Сохраняем выбранную базу обновления при повторной загрузке списка.
+  // loadBases() вызывается после операций и при обновлении вкладки, поэтому
+  // простая замена innerHTML сбрасывала select на первый пустой option.
+  const selectedUpdateBase = $('updateBase').value;
   $('updateBase').innerHTML = items.length ? '<option value="">Выберите базу</option>' + items.map(i => '<option value="' + esc(i.name) + '">' + esc(i.name) + '</option>').join('') : '<option value="">Нет доступных баз</option>';
+  if (selectedUpdateBase && items.some(i => i.name === selectedUpdateBase)) {
+    $('updateBase').value = selectedUpdateBase;
+  }
   window.infobaseNames = Object.fromEntries(items.map(i => [i.infobase || i.id || '', i.name || '']));
   window.infobaseIdsByName = Object.fromEntries(items.map(i => [i.name || '', i.infobase || i.id || '']));
 
