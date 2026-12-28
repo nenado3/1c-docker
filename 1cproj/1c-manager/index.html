@@ -2760,7 +2760,25 @@ function uploadFileWithProgress(file, prefix = 'upload', ib = '') {
       $(prefix + 'ProgressSize').textContent = fmtSize(loaded) + ' / ' + fmtSize(total);
     };
     update(0, file.size, 0);
-    xhr.open('POST', '/api/upload?name=' + encodeURIComponent(file.name) + '&ib=' + encodeURIComponent(ib));
+    // Для архивов 1С используем безопасное ASCII-имя: кириллица и пробелы
+    // в имени файла иначе могут некорректно обрабатываться при загрузке.
+    let uploadName = file.name;
+    if (/\.(?:cf|dt)$/i.test(uploadName)) {
+      const translit = {
+        'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'yo','ж':'zh','з':'z',
+        'и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r',
+        'с':'s','т':'t','у':'u','ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sch',
+        'ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya'
+      };
+      uploadName = uploadName.toLowerCase().split('').map(ch => translit[ch] ?? ch).join('');
+      uploadName = uploadName.normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '')
+        .replace(/[^a-z0-9._-]+/g, '_').replace(/_+/g, '_')
+        .replace(/^[._-]+|[._-]+$/g, '');
+      const ext = file.name.match(/\.(cf|dt)$/i);
+      if (ext) uploadName = uploadName.replace(/\.(?:cf|dt)$/i, '') + '.' + ext[1].toLowerCase();
+      if (!uploadName || !/\.(?:cf|dt)$/.test(uploadName)) uploadName = 'onec_upload' + (ext ? '.' + ext[1].toLowerCase() : '');
+    }
+    xhr.open('POST', '/api/upload?name=' + encodeURIComponent(uploadName) + '&ib=' + encodeURIComponent(ib));
     xhr.setRequestHeader('X-Token', TOKEN);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.upload.onprogress = (event) => {
