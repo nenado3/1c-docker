@@ -877,13 +877,17 @@ def do_action(body):
             raise ValueError("выберите хотя бы одну информационную базу")
         if any(not isinstance(i, str) or not UUID_RE.fullmatch(i) for i in ids):
             raise ValueError("получен некорректный идентификатор информационной базы")
-        ib_user = need(body, "ib_user", maxlen=128)
-        ib_pwd = need(body, "ib_pwd", maxlen=256)
-        # Все UUID проверены; обновляем разрешение последовательно одним заданием.
+        # Для каждой ИБ используем её собственные сохранённые реквизиты;
+        # введённые вручную значения остаются общим переопределением.
+        manual_user, manual_password = str(body.get("ib_user", "")).strip(), str(body.get("ib_pwd", ""))
         commands = ["set -e", "R=/opt/1cv8/current/rac",
                     'C=$("$R" cluster list 2>&1 | awk \'/^cluster/{print $3; exit}\')',
                     '[ -n "$C" ] || { echo "Кластер 1С не найден" >&2; exit 3; }']
         for infobase_id in ids:
+            (ib_user, ib_pwd), _base_name = effective_credentials_for_id(
+                infobase_id, manual_user, manual_password)
+            if not ib_user:
+                raise ValueError("для одной из выбранных баз не заданы учётные данные 1С")
             commands.append('"$R" infobase update --cluster="$C" --infobase="%s" --infobase-user=%s --infobase-pwd=%s --license-distribution=allow' %
                             (infobase_id, shlex.quote(ib_user), shlex.quote(ib_pwd)))
         script = "\n".join(commands)
