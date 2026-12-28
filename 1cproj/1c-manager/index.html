@@ -483,6 +483,9 @@ input[type="checkbox"],input[type="radio"]{
 .password-toggle-btn{flex:0 0 42px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);cursor:pointer;padding:0 8px;}
 .password-toggle-btn:hover{background:var(--hover,var(--line));}
 .password-toggle-btn svg{width:18px;height:18px;}
+.server-processes-scroll{max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.server-processes-scroll table{margin:0;min-width:1050px}
+.server-processes-scroll thead th{position:sticky;top:0;z-index:1;background:var(--card)}
 </style>
 </head>
 <body>
@@ -542,16 +545,6 @@ input[type="checkbox"],input[type="radio"]{
       </div>
     </div>
     <p class="mut">Динамический график показывает последние 10 минут с шагом 15 секунд. Исторический график за выбранную дату использует часовые замеры. CPU может превышать 100% при использовании нескольких ядер.</p>
-    <div class="row" style="justify-content:space-between;align-items:center;margin-top:22px">
-      <h2 style="margin:0">Процессы сервера 1С</h2>
-      <button class="b sec" id="refreshServerProcesses" type="button">Обновить</button>
-    </div>
-    <p id="serverProcessesStatus" class="mut">Загрузка списка процессов контейнера onec-server…</p>
-    <div style="overflow-x:auto">
-      <table><thead><tr><th>Процесс</th><th>PID</th><th>Пользователь</th><th>Запущен</th><th>Работает</th><th>CPU</th><th>RAM</th><th>Команда</th></tr></thead>
-        <tbody id="serverProcessesBody"><tr><td colspan="8" class="mut">Загрузка…</td></tr></tbody>
-      </table>
-    </div>
     <table><thead><tr><th>Контейнер</th><th>Состояние</th><th>Статус</th><th>Порты</th><th>Действия</th></tr></thead>
       <tbody id="cBody"><tr><td colspan="5" class="mut">Загрузка…</td></tr></tbody></table>
     <h2 id="logsTitle" style="display:none"></h2>
@@ -560,6 +553,17 @@ input[type="checkbox"],input[type="radio"]{
       <select id="logsTail"><option>100</option><option selected>200</option><option>500</option><option>1000</option></select>
     </div>
     <div id="logs" class="logs" style="display:none"></div>
+
+    <div class="row" style="justify-content:space-between;align-items:center;margin-top:22px">
+      <h2 style="margin:0">Процессы сервера 1С</h2>
+      <button class="b sec" id="refreshServerProcesses" type="button">Обновить</button>
+    </div>
+    <p id="serverProcessesStatus" class="mut">Загрузка списка процессов контейнера onec-server…</p>
+    <div class="server-processes-scroll">
+      <table><thead><tr><th>Процесс</th><th>PID</th><th>Пользователь</th><th>Запущен</th><th>Работает</th><th>CPU</th><th>RAM</th><th>Команда</th></tr></thead>
+        <tbody id="serverProcessesBody"><tr><td colspan="8" class="mut">Загрузка…</td></tr></tbody>
+      </table>
+    </div>
   </section>
 
   <section id="t-bases">
