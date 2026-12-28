@@ -80,24 +80,31 @@ def effective_base_credentials(name, username="", password=""):
             str(password or "") or str(defaults.get("password") or ""))
 
 
-def save_base_credentials(name, username, password="", clear_password=False):
+def save_base_credentials(name, username, password="", clear_password=False,
+                         db_username="", db_password="", clear_db_password=False):
     name = str(name or "").strip()
     username = str(username or "").strip()
     password = str(password or "")
+    db_username = str(db_username or "").strip()
+    db_password = str(db_password or "")
     if not NAME_RE.fullmatch(name):
         raise ValueError("недопустимое имя информационной базы")
-    if len(username) > 128 or len(password) > 1024:
+    if len(username) > 128 or len(password) > 1024 or len(db_username) > 128 or len(db_password) > 1024:
         raise ValueError("логин или пароль слишком длинный")
-    if any(ord(ch) < 32 for ch in username + password):
+    if any(ord(ch) < 32 for ch in username + password + db_username + db_password):
         raise ValueError("логин и пароль не должны содержать управляющие символы")
+    if db_username and not NAME_RE.fullmatch(db_username):
+        raise ValueError("недопустимое имя пользователя PostgreSQL")
     with base_credentials_lock:
         data = load_base_credentials()
         previous = data.get(name, {})
         if not isinstance(previous, dict):
             previous = {}
         saved_password = "" if clear_password else (password or str(previous.get("password") or ""))
-        if username or saved_password:
-            data[name] = {"username": username, "password": saved_password}
+        saved_db_password = "" if clear_db_password else (db_password or str(previous.get("db_password") or ""))
+        if username or saved_password or db_username or saved_db_password:
+            data[name] = {"username": username, "password": saved_password,
+                          "db_username": db_username, "db_password": saved_db_password}
         else:
             data.pop(name, None)
         tmp = BASE_CREDENTIALS_FILE + ".tmp"
@@ -106,7 +113,9 @@ def save_base_credentials(name, username, password="", clear_password=False):
             json.dump(data, f, ensure_ascii=False, indent=2)
         os.chmod(tmp, 0o600)
         os.replace(tmp, BASE_CREDENTIALS_FILE)
-    return {"ok": True, "name": name, "username": username, "has_password": bool(saved_password)}
+    return {"ok": True, "name": name, "username": username,
+            "has_password": bool(saved_password), "db_username": db_username,
+            "has_db_password": bool(saved_db_password)}
 
 
 def infobase_name_by_id(infobase_id):
@@ -753,8 +762,9 @@ def do_action(body):
         db_name = str(body.get("db_name") or ib).strip()
         if new_base and not re.fullmatch(r"[A-Za-z0-9_.-]{1,63}", db_name):
             raise ValueError("имя базы PostgreSQL должно содержать 1–63 допустимых символа")
-        db_user = str(body.get("db_user", "")).strip()
-        db_pwd = str(body.get("db_pwd", ""))
+        saved_credentials = get_base_credentials(ib)
+        db_user = str(body.get("db_user") or saved_credentials.get("db_username") or "").strip()
+        db_pwd = str(body.get("db_pwd") or saved_credentials.get("db_password") or "")
         if db_user and not NAME_RE.match(db_user):
             raise ValueError("недопустимое имя пользователя PostgreSQL")
         if new_base and bool(db_user) != bool(db_pwd):
@@ -2106,7 +2116,10 @@ class H(BaseHTTPRequestHandler):
                 item = get_base_credentials(name)
                 return self._send(200, {"name": name, "username": item.get("username", ""),
                                         "password": item.get("password", ""),
-                                        "has_password": bool(item.get("password"))})
+                                        "has_password": bool(item.get("password")),
+                                        "db_username": item.get("db_username", ""),
+                                        "db_password": item.get("db_password", ""),
+                                        "has_db_password": bool(item.get("db_password"))})
             if u.path == "/download":
                 kind, name = q.get("dir", [""])[0], q.get("name", [""])[0]
                 # name может быть с вложенными папками (backup просматриваются на веб целиком);
@@ -2160,7 +2173,8 @@ class H(BaseHTTPRequestHandler):
                 payload = json.loads(self.rfile.read(n).decode("utf-8"))
                 return self._send(200, save_base_credentials(
                     payload.get("name"), payload.get("username", ""), payload.get("password", ""),
-                    payload.get("clear_password") is True))
+                    payload.get("clear_password") is True, payload.get("db_username", ""),
+                    payload.get("db_password", ""), payload.get("clear_db_password") is True))
             if u.path == "/api/yandex_dt":
                 if n <= 0 or n > 8192:
                     return self._send(400, {"error": "передайте ссылку на публичный файл Яндекс Диска"})
