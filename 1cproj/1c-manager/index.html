@@ -726,7 +726,9 @@ input[type="checkbox"],input[type="radio"]{
   </section>
 </main>
 
-<dialog id="dlgBaseActivity" style="width:min(1000px,calc(100vw - 28px));max-width:1000px">
+</dialog>
+
+<dialog id="dlgServerLicense">
   <div class="row" style="justify-content:space-between;align-items:center">
     <div><h3 id="baseActivityTitle" style="margin:0">Активность базы</h3><p class="mut" style="margin:4px 0">Активность сеансов и общая нагрузка контейнера сервера 1С</p></div>
     <button class="b sec" id="baseActivityClose" type="button">Закрыть</button>
@@ -1398,7 +1400,7 @@ async function refreshDumpSessions() {
   kick.disabled = false;
 }
 
-async function refreshBaseActivity() {
+async function loadBases() {
   const target = window.baseActivityTarget;
   if (!target) return;
   $('baseActivityLoad').textContent = 'Обновляю данные…';
@@ -1547,7 +1549,6 @@ async function loadBases() {
       : '<span class="mut" title="' + esc(sqlDatabaseError || 'RAC не вернул имя базы SQL') + '">не получено</span>';
     return '<tr><td><b>' + esc(i.name) + '</b></td><td class="mono">' + esc(i.infobase) + '</td><td style="min-width:120px">' + sqlDatabaseCell + '</td><td>' + esc(savedDescriptions[i.name] || i.descr || '') +
       '</td><td>' + webBadge + ' ' + openWeb + ' ' +
-      '<button type="button" class="b sec" data-base-activity="' + esc(i.infobase) + '" data-base-name="' + esc(i.name) + '">Активность</button> ' +
       '<button type="button" class="b sec" data-base-settings="' + esc(i.name) + '">Настройки</button></td></tr>';
   }).join('') : '<tr><td colspan="5" class="mut">Баз нет</td></tr>';
 
@@ -2125,15 +2126,6 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
   // Открываем URL программно из пользовательского клика, а не полагаемся
   // на преобразование href браузером/расширениями. Схема всегда http:.
-  if (t.dataset.baseActivity) {
-    const baseId = t.dataset.baseActivity;
-    const baseName = t.dataset.baseName || 'Информационная база';
-    window.baseActivityTarget = {id:baseId, name:baseName};
-    $('baseActivityTitle').textContent = 'Активность базы: ' + baseName;
-    $('dlgBaseActivity').showModal();
-    await refreshBaseActivity();
-    return;
-  }
   if (t.dataset.baseSettings) {
     const baseName = t.dataset.baseSettings;
     $('baseSettingsTitle').textContent = 'Настройки базы: ' + baseName;
