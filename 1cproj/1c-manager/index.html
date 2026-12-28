@@ -1412,6 +1412,7 @@ async function loadBases() {
   $('importBase').innerHTML = items.length ? '<option value="">Выберите базу</option>' + items.map(i => '<option value="' + esc(i.name) + '">' + esc(i.name) + '</option>').join('') : '<option value="">Нет доступных баз</option>';
   $('updateBase').innerHTML = items.length ? '<option value="">Выберите базу</option>' + items.map(i => '<option value="' + esc(i.name) + '">' + esc(i.name) + '</option>').join('') : '<option value="">Нет доступных баз</option>';
   window.infobaseNames = Object.fromEntries(items.map(i => [i.infobase || i.id || '', i.name || '']));
+  window.infobaseIdsByName = Object.fromEntries(items.map(i => [i.name || '', i.infobase || i.id || '']));
 
   const apacheState = $('apacheState'), apacheToggle = $('apacheToggle');
   const apacheActions = document.querySelectorAll('#apacheMenu [data-apache]');
@@ -2957,22 +2958,41 @@ $('updateYandexDownload').onclick = async () => {
   } finally { button.disabled = false; }
 };
 
+let updateAvailabilityBusy = false;
 async function refreshUpdateAvailability() {
   const ib = $('updateBase').value;
   const button = $('updateUpload');
+  const baseId = (window.infobaseIdsByName || {})[ib] || '';
+  const hasFile = !!(updateSelectedFile || ($('updateFile').files && $('updateFile').files[0]) || (updateYandexFile && updateYandexFile.ib === ib));
   if (!ib) {
     $('updateUsers').textContent = 'Выберите базу для проверки активных пользователей.';
     button.disabled = true;
     return;
   }
-  const [bases, sessions] = await Promise.all([api('/api/infobases'), api('/api/sessions')]);
-  const baseInfo = (bases.items || []).find(x => x.name === ib);
-  const baseId = baseInfo && (baseInfo.infobase || baseInfo.id);
-  const active = (sessions.items || []).filter(x => String(x.infobase || '') === String(baseId || ''));
-  $('updateUsers').textContent = active.length
-    ? 'В базе активны сеансы: ' + active.length + '. Сначала завершите их.'
-    : 'Активных сеансов нет. Можно загружать обновление.';
-  button.disabled = active.length > 0 || !baseId || !!bases.error || !!sessions.error || !(updateSelectedFile || ($('updateFile').files && $('updateFile').files[0]) || (updateYandexFile && updateYandexFile.ib === ib));
+  if (!baseId) {
+    $('updateUsers').textContent = 'Не удалось определить идентификатор базы. Обновите список баз.';
+    button.disabled = true;
+    return;
+  }
+  if (updateAvailabilityBusy) return;
+  updateAvailabilityBusy = true;
+  button.disabled = true;
+  try {
+    // UUID уже получен при загрузке списка баз. Повторный запрос /api/infobases
+    // здесь не нужен: он запускает подробный RAC-запрос для каждой ИБ.
+    const sessions = await api('/api/sessions');
+    if (sessions.error) throw new Error(sessions.error);
+    const active = (sessions.items || []).filter(x => String(x.infobase || '') === String(baseId));
+    $('updateUsers').textContent = active.length
+      ? 'В базе активны сеансы: ' + active.length + '. Сначала завершите их.'
+      : 'Активных сеансов нет. Можно загружать обновление.';
+    button.disabled = active.length > 0 || !hasFile;
+  } catch (e) {
+    $('updateUsers').textContent = 'Не удалось проверить сеансы: ' + e.message;
+    button.disabled = true;
+  } finally {
+    updateAvailabilityBusy = false;
+  }
 }
 $('updateBase').onchange = async () => {
   if (updateYandexFile && updateYandexFile.ib !== $('updateBase').value) {
@@ -2989,10 +3009,10 @@ setInterval(() => {
 $('updateKick').onclick = async () => {
   const ib = $('updateBase').value;
   if (!ib) { $('updateStatus').textContent = 'Сначала выберите базу.'; return; }
-  const [bases, sessions] = await Promise.all([api('/api/infobases'), api('/api/sessions')]);
-  const baseInfo = (bases.items || []).find(x => x.name === ib);
-  const baseId = baseInfo && (baseInfo.infobase || baseInfo.id);
-  if (!baseId) { $('updateStatus').textContent = 'Не удалось определить идентификатор базы.'; return; }
+  const baseId = (window.infobaseIdsByName || {})[ib] || '';
+  if (!baseId) { $('updateStatus').textContent = 'Не удалось определить идентификатор базы. Обновите список баз.'; return; }
+  const sessions = await api('/api/sessions');
+  if (sessions.error) { $('updateStatus').textContent = 'Не удалось проверить сеансы: ' + sessions.error; return; }
   const active = (sessions.items || []).filter(x => String(x.infobase || '') === String(baseId));
   if (!active.length) { $('updateStatus').textContent = 'Активных пользователей нет.'; await refreshUpdateAvailability(); return; }
   if (!confirm('Завершить все ' + active.length + ' сеансов базы «' + ib + '»? Несохранённые данные пользователей могут быть потеряны.')) return;
@@ -3022,13 +3042,20 @@ $('updateUpload').onclick = async () => {
       : 'Файл не обнаружен в поле выбора. Выберите .cf ещё раз.';
     return;
   }
-  await refreshUpdateAvailability();
-  if ($('updateUpload').disabled) { $('updateStatus').textContent = 'Проверьте файл и выбранную базу: при активных сеансах обновление запрещено.'; return; }
+  const baseId = (window.infobaseIdsByName || {})[ib] || '';
+  if (!baseId) { $('updateStatus').textContent = 'Не удалось определить идентификатор базы. Обновите список баз.'; return; }
   if (file && (file.size <= 0 || file.size > 8 * 1024 * 1024 * 1024)) { $('updateStatus').textContent = 'Размер файла должен быть от 1 байта до 8 ГБ.'; return; }
   $('updateUpload').disabled = true;
   $('updateStatus').textContent = file ? ('Загружаю конфигурацию ' + filename + '…') : ('Запускаю обновление из файла ' + filename + '…');
   try {
     const result = file ? await uploadFileWithProgress(file, 'update', ib) : remoteFile;
+    $('updateStatus').textContent = 'Файл готов. Проверяю активные сеансы перед запуском…';
+    // Повторная короткая проверка после передачи файла закрывает окно гонки,
+    // но не загружает подробности всех информационных баз.
+    const sessions = await api('/api/sessions');
+    if (sessions.error) throw new Error('Не удалось проверить активные сеансы: ' + sessions.error);
+    const active = (sessions.items || []).filter(x => String(x.infobase || '') === String(baseId));
+    if (active.length) throw new Error('В базе появились активные сеансы (' + active.length + '). Завершите их и повторите обновление.');
     const actionBody = {action:'import_file', ib, filename:result.filename, new_base:false,
                         user:$('updateUser').value, pwd:$('updatePwd').value,
                         db_pwd:$('updateDbPwd').value};
