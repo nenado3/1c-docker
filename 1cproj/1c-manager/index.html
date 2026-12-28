@@ -520,18 +520,6 @@ input[type="checkbox"],input[type="radio"]{
       <button class="b" id="memApply">Применить</button>
     </div>
     <p class="mut">Лимит хранится в <span class="mono">1c-server/.env</span> (SERVER_MEMORY_LIMIT) и применяется пересозданием контейнера onec-server: сервер 1С перезапустится, активные сеансы завершатся. 0 — без лимита (по умолчанию).</p>
-    <h2>Активные процессы сервера 1С</h2>
-    <div class="row" style="margin-bottom:10px">
-      <span id="serverProcessesStatus" class="mut">Загрузка списка процессов…</span>
-      <button class="b sec" id="serverProcessesRefresh" type="button">Обновить</button>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Процесс</th><th>PID</th><th>Пользователь</th><th>Запущен</th><th>Работает</th><th>CPU</th><th>RAM</th><th>Команда</th></tr></thead>
-        <tbody id="serverProcessesBody"><tr><td colspan="8" class="mut">Загрузка…</td></tr></tbody>
-      </table>
-    </div>
-    <p class="mut">Показаны процессы контейнера onec-server. CPU и RAM — текущая оценка процесса; список обновляется каждые 15 секунд.</p>
     <h2>Загрузка контейнеров</h2>
     <div id="containerStatsSummary" class="container-summary"><span class="mut">Сбор статистики…</span></div>
     <div class="row" style="margin-top:14px">
@@ -1274,39 +1262,6 @@ function drawContainerChart(canvasId, legendId, metric, fixedMax) {
     });
     ctx.stroke();
   });
-}
-
-async function loadServerProcesses() {
-  const body = $('serverProcessesBody');
-  const status = $('serverProcessesStatus');
-  if (!body || !status) return;
-  const refresh = $('serverProcessesRefresh');
-  if (refresh) refresh.disabled = true;
-  try {
-    const result = await api('/api/server_processes');
-    if (result.error) {
-      status.textContent = 'Не удалось получить процессы: ' + result.error;
-      body.innerHTML = '<tr><td colspan="8" class="mut">Данные недоступны</td></tr>';
-      return;
-    }
-    const items = result.items || [];
-    status.textContent = 'Процессов: ' + items.length + ' · контейнер: ' + (result.container || 'onec-server');
-    body.innerHTML = items.length ? items.map(item =>
-      '<tr><td><strong>' + esc(item.name || '—') + '</strong></td>' +
-      '<td class="mono">' + esc(item.pid || '—') + '</td>' +
-      '<td>' + esc(item.user || '—') + '</td>' +
-      '<td>' + esc(item.started || '—') + '</td>' +
-      '<td>' + esc(item.elapsed || '—') + '</td>' +
-      '<td>' + (Number.isFinite(item.cpu) ? item.cpu.toFixed(1) + '%' : '—') + '</td>' +
-      '<td>' + (Number.isFinite(item.memory) ? item.memory.toFixed(1) + '%' : '—') + '</td>' +
-      '<td class="process-command" title="' + esc(item.command || '') + '">' + esc(item.command || '—') + '</td></tr>'
-    ).join('') : '<tr><td colspan="8" class="mut">В контейнере нет активных процессов.</td></tr>';
-  } catch (error) {
-    status.textContent = 'Ошибка получения процессов: ' + error.message;
-    body.innerHTML = '<tr><td colspan="8" class="mut">Данные недоступны</td></tr>';
-  } finally {
-    if (refresh) refresh.disabled = false;
-  }
 }
 
 async function loadContainerMetrics() {
@@ -2127,7 +2082,7 @@ async function saveSettings() {
 }
 
 function loadTab(t) {
-  if (t === 'containers') { loadContainers().then(loadLogs); loadMemory(); loadContainerMetrics(); loadServerProcesses(); }
+  if (t === 'containers') { loadContainers().then(loadLogs); loadMemory(); loadContainerMetrics(); }
   else if (t === 'bases') loadBases();
   else if (t === 'pg') loadPg();
   else if (t === 'automation') { loadBackupSchedule(); loadWeeklyUpdateSchedule(); loadAutomationList(); }
@@ -2143,13 +2098,9 @@ async function init() {
     historyDate.value = [now.getFullYear(), String(now.getMonth()+1).padStart(2,'0'), String(now.getDate()).padStart(2,'0')].join('-');
   }
   $('showContainerHistory').addEventListener('click', loadContainerHistory);
-  $('serverProcessesRefresh').addEventListener('click', loadServerProcesses);
   $('resetContainerHistory').addEventListener('click', resetContainerHistory);
   setInterval(() => {
     if (curTab === 'containers') loadContainerMetrics();
-  }, 15000);
-  setInterval(() => {
-    if (curTab === 'containers') loadServerProcesses();
   }, 15000);
   const s = await api('/api/status');
   state = s;
