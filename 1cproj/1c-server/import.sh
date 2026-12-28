@@ -23,7 +23,9 @@ DB_USER="${DB_USER_ARG:-${DB_USER:-${POSTGRES_USER:-postgres}}}"
 DB_PASS="${DB_PASS_ARG:-${DB_PASS:-${POSTGRES_PASSWORD:-}}}"
 PG_ADMIN_USER="${POSTGRES_USER:-postgres}"
 [[ "$DB" =~ ^[A-Za-z0-9_.-]{1,63}$ && "$DB" != "." && "$DB" != ".." ]] || die "недопустимое имя БД PostgreSQL"
-[[ "$DB_USER" =~ ^[A-Za-z0-9_.-]{1,64}$ && -n "$DB_PASS" ]] || die "не заданы корректные реквизиты PostgreSQL в .env"
+if [[ "$NEW_BASE_ONLY" == "new" ]]; then
+  [[ "$DB_USER" =~ ^[A-Za-z0-9_.-]{1,64}$ && -n "$DB_PASS" ]] || die "не заданы корректные реквизиты PostgreSQL для новой базы. Проверьте POSTGRES_USER/POSTGRES_PASSWORD в .env или реквизиты PostgreSQL в настройках базы."
+fi
 BACKUP_ROOT="$(realpath -m -- "$BACKUP_DIR")"
 mkdir -p "$BACKUP_ROOT/$IB"/{dt,cf,pg,logs}
 # Если имя PostgreSQL отличается от имени ИБ, готовим и её отдельный каталог.
@@ -84,6 +86,7 @@ if [[ -n "$IBID" && "$NEW_BASE_ONLY" != "new" ]]; then
   [[ "$RAC_DB_SERVER" == postgres* ]] || die "ИБ '$IB' подключена к другому серверу PostgreSQL: $RAC_DB_SERVER; автоматическое обновление в этом контейнере отменено"
   DB="$RAC_DB"
   DB_USER="$RAC_DB_USER"
+  [[ "$DB_USER" =~ ^[A-Za-z0-9_.-]{1,64}$ ]] || die "RAC вернул некорректного пользователя PostgreSQL: ${DB_USER:-пусто}"
   log "RAC определил подключение: PostgreSQL=$DB; пользователь=$DB_USER; сервер=$RAC_DB_SERVER."
 else
   log "Использую параметры PostgreSQL для новой ИБ: база=$DB; пользователь=$DB_USER."
