@@ -871,16 +871,23 @@ input[type="checkbox"],input[type="radio"]{
     </div>
     <div class="import-group">
       <div class="import-group-title"><span class="import-step">3</span> Доступы (если требуются)</div>
-      <div id="import1cCredentials">
-        <label>Доступ к существующей базе 1С</label>
-        <div class="import-grid">
-          <div><input id="importUser" placeholder="Пользователь 1С" autocomplete="username"></div>
-          <div><label for="importPwd">Пароль 1С</label><input id="importPwd" type="password" placeholder="Пароль 1С" autocomplete="new-password"></div>
+      <div class="import-grid" id="importCredentialsGrid">
+        <div id="import1cCredentials">
+          <label for="importUser">Пользователь 1С</label>
+          <input id="importUser" placeholder="Пользователь 1С" autocomplete="username">
         </div>
-      </div>
-      <div class="import-grid" style="margin-top:10px">
-        <div><label>Пользователь PostgreSQL</label><input id="importDbUser" placeholder="Пользователь PostgreSQL"></div>
-        <div><label>Пароль PostgreSQL</label><input id="importDbPwd" type="password" placeholder="Пароль PostgreSQL" autocomplete="new-password"></div>
+        <div id="import1cPassword">
+          <label for="importPwd">Пароль 1С</label>
+          <input id="importPwd" type="password" placeholder="Пароль 1С" autocomplete="new-password">
+        </div>
+        <div>
+          <label for="importDbUser">Пользователь PostgreSQL</label>
+          <input id="importDbUser" placeholder="Пользователь PostgreSQL">
+        </div>
+        <div>
+          <label for="importDbPwd">Пароль PostgreSQL</label>
+          <input id="importDbPwd" type="password" placeholder="Пароль PostgreSQL" autocomplete="new-password">
+        </div>
       </div>
     </div>
     <div id="importStatus" class="mut" aria-live="polite"></div>
