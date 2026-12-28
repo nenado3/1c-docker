@@ -726,6 +726,20 @@ input[type="checkbox"],input[type="radio"]{
   </section>
 </main>
 
+<dialog id="dlgBaseActivity" style="width:min(1000px,calc(100vw - 28px));max-width:1000px">
+  <div class="row" style="justify-content:space-between;align-items:center">
+    <div><h3 id="baseActivityTitle" style="margin:0">Активность базы</h3><p class="mut" style="margin:4px 0">Активность сеансов и общая нагрузка контейнера сервера 1С</p></div>
+    <button class="b sec" id="baseActivityClose" type="button">Закрыть</button>
+  </div>
+  <div id="baseActivityLoad" class="mut" role="status" style="margin:10px 0">Загрузка…</div>
+  <div class="mut" style="font-size:12px;margin:8px 0 12px">CPU и память указаны для всего контейнера onec-server: рабочие процессы 1С могут одновременно обслуживать несколько баз, поэтому корректно распределить эту нагрузку между отдельными сеансами нельзя.</div>
+  <div style="overflow-x:auto">
+    <table><thead><tr><th>Имя процесса / приложения</th><th>Пользователь</th><th>Время запуска</th><th>Клиент</th><th>Состояние</th><th>Нагрузка</th></tr></thead>
+      <tbody id="baseActivityBody"><tr><td colspan="6" class="mut">Загрузка…</td></tr></tbody></table>
+  </div>
+  <div class="row" style="justify-content:flex-end"><button class="b sec" id="baseActivityRefresh" type="button">Обновить</button></div>
+</dialog>
+
 <dialog id="dlgServerLicense">
   <h3 style="margin-top:0">Активация лицензии на сервере 1С</h3>
   <p class="mut">Выберите готовый файл лицензии .lic. Он будет сохранён в папку licenses сервера, после чего контейнер 1С перезапустится.</p>
@@ -1384,6 +1398,45 @@ async function refreshDumpSessions() {
   kick.disabled = false;
 }
 
+async function refreshBaseActivity() {
+  const target = window.baseActivityTarget;
+  if (!target) return;
+  $('baseActivityLoad').textContent = 'Обновляю данные…';
+  $('baseActivityBody').innerHTML = '<tr><td colspan="6" class="mut">Загрузка…</td></tr>';
+  const [sessionsResult, statsResult] = await Promise.all([
+    api('/api/sessions'), api('/api/container_stats')
+  ]);
+  if (sessionsResult.error) {
+    $('baseActivityLoad').textContent = 'Не удалось получить список активности: ' + sessionsResult.error;
+    $('baseActivityBody').innerHTML = '<tr><td colspan="6" class="mut">Данные недоступны</td></tr>';
+    return;
+  }
+  const sessions = (sessionsResult.items || []).filter(x => String(x.infobase || '') === String(target.id));
+  const serverStats = (statsResult.items || []).find(x => x.name === 'onec-server');
+  const sharedLoad = serverStats
+    ? 'Сервер 1С: CPU ' + (serverStats.cpu == null ? '—' : serverStats.cpu + '%') +
+      ', RAM ' + (serverStats.memory || '—') + (serverStats.memory_percent == null ? '' : ' (' + serverStats.memory_percent + '%)')
+    : 'Нагрузка сервера недоступна' + (statsResult.error ? ': ' + statsResult.error : '');
+  $('baseActivityLoad').textContent = sessions.length
+    ? 'Активных сеансов и фоновых подключений: ' + sessions.length + '. ' + sharedLoad
+    : 'Активных сеансов и фоновых подключений нет. ' + sharedLoad;
+  const truthy = value => ['yes', 'true', '1', 'да'].includes(String(value || '').trim().toLowerCase());
+  const statusOf = x => truthy(x.hibernate) || truthy(x['hibernate-session']) ? 'Спящий'
+    : (truthy(x['blocked-by-ls']) || truthy(x['blocked-by-dbms']) ? 'Заблокирован' : 'Активен');
+  $('baseActivityBody').innerHTML = sessions.length ? sessions.map(x => {
+    const client = x['client-ip'] || x['client_ip'] || x.host || '—';
+    const kind = String(x['app-id'] || 'Неизвестно');
+    const isBackground = kind === 'BackgroundJob';
+    return '<tr><td><b>' + esc(isBackground ? 'Фоновое задание' : kind) + '</b>' +
+      '<div class="mut mono" style="font-size:11px;word-break:break-all">' + esc(x.session || '') + '</div></td>' +
+      '<td>' + esc(x['user-name'] || '—') + '</td><td>' + esc(x['started-at'] || '—') + '</td>' +
+      '<td class="mono">' + esc(client) + '</td><td><span class="badge ' + (statusOf(x) === 'Активен' ? 'ok' : 'warn') + '">' + statusOf(x) + '</span></td>' +
+      '<td class="mut">Общая нагрузка сервера</td></tr>';
+  }).join('') : '<tr><td colspan="6" class="mut">Для этой базы активных сеансов нет</td></tr>';
+}
+$('baseActivityRefresh').onclick = refreshBaseActivity;
+$('baseActivityClose').onclick = () => $('dlgBaseActivity').close();
+
 async function loadBases() {
   const [r, web, apache, descriptions] = await Promise.all([
     api('/api/infobases'), api('/api/web_status'), api('/api/apache_status'), api('/api/base_descriptions')
@@ -1494,6 +1547,7 @@ async function loadBases() {
       : '<span class="mut" title="' + esc(sqlDatabaseError || 'RAC не вернул имя базы SQL') + '">не получено</span>';
     return '<tr><td><b>' + esc(i.name) + '</b></td><td class="mono">' + esc(i.infobase) + '</td><td style="min-width:120px">' + sqlDatabaseCell + '</td><td>' + esc(savedDescriptions[i.name] || i.descr || '') +
       '</td><td>' + webBadge + ' ' + openWeb + ' ' +
+      '<button type="button" class="b sec" data-base-activity="' + esc(i.infobase) + '" data-base-name="' + esc(i.name) + '">Активность</button> ' +
       '<button type="button" class="b sec" data-base-settings="' + esc(i.name) + '">Настройки</button></td></tr>';
   }).join('') : '<tr><td colspan="5" class="mut">Баз нет</td></tr>';
 
@@ -2071,6 +2125,15 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
   // Открываем URL программно из пользовательского клика, а не полагаемся
   // на преобразование href браузером/расширениями. Схема всегда http:.
+  if (t.dataset.baseActivity) {
+    const baseId = t.dataset.baseActivity;
+    const baseName = t.dataset.baseName || 'Информационная база';
+    window.baseActivityTarget = {id:baseId, name:baseName};
+    $('baseActivityTitle').textContent = 'Активность базы: ' + baseName;
+    $('dlgBaseActivity').showModal();
+    await refreshBaseActivity();
+    return;
+  }
   if (t.dataset.baseSettings) {
     const baseName = t.dataset.baseSettings;
     $('baseSettingsTitle').textContent = 'Настройки базы: ' + baseName;
