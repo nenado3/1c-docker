@@ -57,6 +57,15 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .settings-eyebrow{display:inline-flex;align-items:center;gap:7px;margin-bottom:8px;color:var(--acc);font-size:11px;font-weight:750;letter-spacing:.11em;text-transform:uppercase}
 .settings-hero h2{margin:0 0 7px;font-size:25px;letter-spacing:-.035em}
 .settings-hero p{max-width:680px;margin:0;color:var(--mut);font-size:14px;line-height:1.6}
+.apache-menu{position:relative;display:inline-block}
+.apache-menu>summary{display:inline-flex;align-items:center;gap:8px;cursor:pointer;list-style:none;user-select:none}
+.apache-menu>summary::-webkit-details-marker{display:none}
+.apache-menu>summary:after{content:"⌄";font-size:14px;opacity:.75;transition:transform .15s}
+.apache-menu[open]>summary:after{transform:rotate(180deg)}
+.apache-menu-list{position:absolute;top:calc(100% + 7px);left:0;z-index:30;display:grid;min-width:210px;padding:5px;border:1px solid var(--line);border-radius:10px;background:var(--card);box-shadow:0 10px 28px rgba(0,0,0,.18)}
+.apache-menu-item{width:100%;padding:9px 11px;border:0;border-radius:7px;background:transparent;color:var(--fg);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.apache-menu-item:hover{background:color-mix(in srgb,var(--acc) 10%,var(--card))}
+.apache-menu-item:disabled{opacity:.5;cursor:not-allowed}
 .settings-status{display:flex;align-items:center;gap:9px;padding:11px 14px;margin:0 0 16px;border:1px solid var(--line);border-radius:11px;background:var(--card);font-size:13px}
 .settings-status:before{content:"";width:8px;height:8px;flex:none;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 13%,transparent)}
 .settings-layout{display:grid;grid-template-columns:1fr;gap:14px;align-items:start;margin:0 0 16px}
@@ -548,9 +557,13 @@ input[type="checkbox"],input[type="radio"]{
       <button class="b" id="openImport">Создать/Загрузить базу 1С</button>
       <button class="b" id="openUpdate">Обновление базы</button>
       <button class="b sec" id="openAutoLicense">Автолицензирование</button>
-      <span id="apacheState" class="badge">Apache: проверка…</span>
-      <button class="b sec" id="apacheToggle" data-apache="start">Запустить Apache</button>
-      <button class="b sec" data-apache="restart">Перезапустить Apache</button>
+      <details class="apache-menu" id="apacheMenu">
+        <summary id="apacheState" class="badge">Apache: проверка…</summary>
+        <div class="apache-menu-list">
+          <button type="button" class="apache-menu-item" id="apacheToggle" data-apache="start">Запустить Apache</button>
+          <button type="button" class="apache-menu-item" data-apache="restart">Перезапустить Apache</button>
+        </div>
+      </details>
     </div>
     <p class="mut">Публикация веб-клиента выполняется для выбранной базы. После публикации откройте <span class="mono">http://IP-СЕРВЕРА/имя-базы</span>. Порты 80 и 443 обслуживаются контейнером onec-server.</p>
     <div id="bErr" class="mut"></div>
@@ -1384,17 +1397,18 @@ async function loadBases() {
   window.infobaseNames = Object.fromEntries(items.map(i => [i.infobase || i.id || '', i.name || '']));
 
   const apacheState = $('apacheState'), apacheToggle = $('apacheToggle');
+  const apacheActions = document.querySelectorAll('#apacheMenu [data-apache]');
   if (apache.error) {
     apacheState.textContent = 'Apache: статус неизвестен';
     apacheState.className = 'badge warn';
-    apacheToggle.disabled = true;
+    apacheActions.forEach(button => button.disabled = true);
   } else {
     const running = !!apache.running;
     apacheState.textContent = running ? 'Apache запущен' : 'Apache остановлен';
     apacheState.className = 'badge ' + (running ? 'ok' : 'bad');
     apacheToggle.textContent = running ? 'Остановить Apache' : 'Запустить Apache';
     apacheToggle.dataset.apache = running ? 'stop' : 'start';
-    apacheToggle.disabled = false;
+    apacheActions.forEach(button => button.disabled = false);
   }
 
   // Единый генератор адреса публикации: веб-публикации 1С всегда открываем
@@ -2162,6 +2176,7 @@ document.addEventListener('click', async e => {
     return runAction({action: 'container_op', name: t.dataset.c, op: t.dataset.op});
   }
   if (t.dataset.apache) {
+    $('apacheMenu').open = false;
     if (t.dataset.apache === 'stop' && !confirm('Остановить Apache? Веб-клиент станет недоступен.')) return;
     return runAction({action:'apache_op', op:t.dataset.apache});
   }
