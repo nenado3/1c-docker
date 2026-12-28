@@ -1473,7 +1473,12 @@ async function loadBases() {
           '<button class="b red" data-drop="' + esc(i.infobase) + '" data-name="' + esc(i.name) + '">Удалить базу</button>' +
         '</div>' +
       '</div>';
-    return '<tr><td><b>' + esc(i.name) + '</b></td><td class="mono">' + esc(i.infobase) + '</td><td class="mono">' + esc(i['db-name'] || i.db_name || '—') + '</td><td>' + esc(savedDescriptions[i.name] || i.descr || '') +
+    const sqlDatabase = i['db-name'] || i.db_name || '';
+    const sqlDatabaseError = i['db-name-error'] || '';
+    const sqlDatabaseCell = sqlDatabase
+      ? '<span class="mono">' + esc(sqlDatabase) + '</span>'
+      : '<span class="mut" title="' + esc(sqlDatabaseError || 'RAC не вернул имя базы SQL') + '">не получено</span>';
+    return '<tr><td><b>' + esc(i.name) + '</b></td><td class="mono">' + esc(i.infobase) + '</td><td style="min-width:120px">' + sqlDatabaseCell + '</td><td>' + esc(savedDescriptions[i.name] || i.descr || '') +
       '</td><td>' + webBadge + ' ' + openWeb + ' ' +
       '<button type="button" class="b sec" data-base-settings="' + esc(i.name) + '">Настройки</button></td></tr>';
   }).join('') : '<tr><td colspan="5" class="mut">Баз нет</td></tr>';
