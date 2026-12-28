@@ -290,6 +290,7 @@ def rac_infobase_details(infobase_id, infobase_name=""):
                 if pair not in credentials:
                     credentials.append(pair)
 
+    last_error = ""
     for username, password in [("", "")] + credentials:
         command = RAC_PRE + (
             'if [ -n "$2" ] || [ -n "$3" ]; then '
@@ -299,12 +300,16 @@ def rac_infobase_details(infobase_id, infobase_name=""):
         )
         result = dk("exec", "onec-server", "bash", "-c", command, "_",
                     str(infobase_id), username, password)
-        if result.returncode != 0:
-            continue
-        parsed = parse_rac(result.stdout)
-        if parsed and parsed[0].get("db-name"):
-            return parsed[0]
-    return {}
+        output = (result.stdout or "") + ("\n" + result.stderr if result.stderr else "")
+        parsed = parse_rac(output)
+        if result.returncode == 0 and parsed:
+            details = parsed[0]
+            db_name = details.get("db-name") or details.get("db_name") or details.get("db-name ")
+            if db_name:
+                details["db-name"] = db_name
+                return details
+        last_error = (result.stderr or result.stdout or "RAC не вернул параметры базы SQL").strip()
+    return {"db-name-error": last_error[:500]} if last_error else {"db-name-error": "Не удалось получить параметры SQL"}
 
 
 def read_env(d):
