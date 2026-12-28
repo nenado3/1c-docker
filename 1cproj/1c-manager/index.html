@@ -840,6 +840,7 @@ input[type="checkbox"],input[type="radio"]{
         <label>Существующая информационная база 1С</label>
         <select id="importBase" aria-label="Информационная база"><option value="">Сначала загрузите список баз</option></select>
       </div>
+      <div style="margin-top:10px"><label for="importDescription">Описание информационной базы</label><textarea id="importDescription" maxlength="1000" rows="2" placeholder="Краткое описание назначения базы"></textarea></div>
     </div>
     <div class="import-group">
       <div class="import-group-title"><span class="import-step">2</span> Архив информационной базы</div>
@@ -1333,12 +1334,13 @@ async function refreshDumpSessions() {
 }
 
 async function loadBases() {
-  const [r, web, apache] = await Promise.all([
-    api('/api/infobases'), api('/api/web_status'), api('/api/apache_status')
+  const [r, web, apache, descriptions] = await Promise.all([
+    api('/api/infobases'), api('/api/web_status'), api('/api/apache_status'), api('/api/base_descriptions')
   ]);
   $('bErr').textContent = r.error ? 'Не удалось получить список: ' + r.error :
     (web.error ? 'Не удалось проверить публикации: ' + web.error : '');
   const items = r.items || [];
+  const savedDescriptions = descriptions.items || {};
   $('importBase').innerHTML = items.length ? '<option value="">Выберите базу</option>' + items.map(i => '<option value="' + esc(i.name) + '">' + esc(i.name) + '</option>').join('') : '<option value="">Нет доступных баз</option>';
   $('updateBase').innerHTML = items.length ? '<option value="">Выберите базу</option>' + items.map(i => '<option value="' + esc(i.name) + '">' + esc(i.name) + '</option>').join('') : '<option value="">Нет доступных баз</option>';
   window.infobaseNames = Object.fromEntries(items.map(i => [i.infobase || i.id || '', i.name || '']));
@@ -1399,7 +1401,7 @@ async function loadBases() {
       ? '<button class="b green" data-base-lock="' + esc(i.infobase) + '" data-base-name="' + esc(i.name) + '" data-locked="false">Разблокировать базу</button> ' +
         '<button class="b sec" data-base-allow-user="' + esc(i.infobase) + '" data-base-name="' + esc(i.name) + '">Разрешить вход одному пользователю</button>'
       : '<button class="b red" data-base-lock="' + esc(i.infobase) + '" data-base-name="' + esc(i.name) + '" data-locked="true">Заблокировать базу</button>');
-    return '<tr><td><b>' + esc(i.name) + '</b></td><td class="mono">' + esc(i.infobase) + '</td><td>' + esc(i.descr || '') +
+    return '<tr><td><b>' + esc(i.name) + '</b></td><td class="mono">' + esc(i.infobase) + '</td><td>' + esc(savedDescriptions[i.name] || i.descr || '') +
       '</td><td>' + webBadge + ' ' + webAction + ' ' + openWeb + ' ' + lockAction +
       '<button class="b sec" data-dump="' + esc(i.name) + '">Выгрузить .dt</button>' +
       '<button class="b red" data-drop="' + esc(i.infobase) + '" data-name="' + esc(i.name) + '">Удалить</button></td></tr>';
@@ -2624,6 +2626,11 @@ $('importBase').onchange = $('importNewIb').oninput = () => {
     $('importStatus').textContent = 'Целевая база изменена. Скачайте архив с Яндекс Диска заново.';
   }
 };
+async function saveImportDescription(name) {
+  const result = await api('/api/base_descriptions', {name, description:$('importDescription').value});
+  if (result.error) throw new Error(result.error);
+}
+
 $('uploadImport').onclick = async () => {
   const file = $('importFile').files[0];
   const remoteFile = importYandexFile;
@@ -2648,6 +2655,7 @@ $('uploadImport').onclick = async () => {
   try {
     const result = file ? await uploadFileWithProgress(file, 'import', ib) : remoteFile;
     $('importStatus').textContent = 'Файл готов: ' + (result.path || result.filename) + '. Запускаю импорт в базу ' + ib + '…';
+    await saveImportDescription(ib);
     await runAction({action:'import_file', ib, filename:result.filename, new_base:newBase,
                      db_name:newBase ? dbName : '',
                      user:$('importUser').value, pwd:$('importPwd').value,
