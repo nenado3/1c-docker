@@ -26,33 +26,8 @@ if [ -z "$CLUSTER_ID" ]; then
 fi
 echo "Кластер: $CLUSTER_ID"
 
-if [[ "${START_WITHOUT_BASE:-0}" == "1" ]]; then
-    echo "== Пропускаю создание пустой базы: будет восстановлен выбранный .dt"
-else
-echo "== Проверка информационной базы '$IB_NAME'"
-if RAC infobase summary list --cluster="$CLUSTER_ID" | grep -qE "^name +: +${IB_NAME}$"; then
-    echo "База '$IB_NAME' уже есть, пропускаю создание"
-else
-    echo "Создаю базу '$IB_NAME'"
-    RAC infobase create \
-        --cluster="$CLUSTER_ID" \
-        --name="$IB_NAME" \
-        --dbms=PostgreSQL \
-        --db-server="postgres port=5432" \
-        --db-name="$DB_NAME" \
-        --db-user="$DB_USER" \
-        --db-pwd="$DB_PASS" \
-        --locale=ru \
-        --create-database \
-        || die "не удалось создать базу (смотрите ошибку СУБД выше)"
-fi
-fi
-
-if [[ "${START_WITHOUT_BASE:-0}" != "1" ]]; then
-    [[ "$IB_NAME" =~ ^[A-Za-z0-9_.-]{1,64}$ && "$IB_NAME" != "." && "$IB_NAME" != ".." ]] || die "недопустимое имя информационной базы в .env"
-    [[ "$DB_NAME" =~ ^[A-Za-z0-9_.-]{1,63}$ && "$DB_NAME" != "." && "$DB_NAME" != ".." ]] || die "недопустимое имя PostgreSQL-базы в .env"
-    mkdir -p "$BACKUP_DIR/$IB_NAME/dt" "$BACKUP_DIR/$IB_NAME/cf" "$BACKUP_DIR/$IB_NAME/logs" "$BACKUP_DIR/$DB_NAME/pg"
-fi
+echo "== Автоматическое создание информационной базы отключено"
+echo "Создайте или восстановите информационную базу через веб-менеджер."
 
 echo
 echo "Сервер готов. Сеть для клиента: onec-net"
