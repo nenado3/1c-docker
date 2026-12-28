@@ -2771,7 +2771,7 @@ function uploadFileWithProgress(file, prefix = 'upload', ib = '') {
         'ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya'
       };
       uploadName = uploadName.toLowerCase().split('').map(ch => translit[ch] ?? ch).join('');
-      uploadName = uploadName.normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '')
+      uploadName = uploadName.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-z0-9._-]+/g, '_').replace(/_+/g, '_')
         .replace(/^[._-]+|[._-]+$/g, '');
       const ext = file.name.match(/\.(cf|dt)$/i);
