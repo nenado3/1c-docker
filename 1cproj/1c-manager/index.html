@@ -875,6 +875,10 @@ input[type="checkbox"],input[type="radio"]{
           <div><label>Имя новой информационной базы 1С</label><input id="importNewIb" placeholder="например mybase2"></div>
           <div><label>Имя новой базы PostgreSQL <span class="mut">(пусто — как имя ИБ)</span></label><input id="importNewDbName" placeholder="например mybase2"></div>
         </div>
+        <label class="import-check"><input id="importAddLicense" type="checkbox"> Добавить лицензию</label>
+        <div id="importLicenseField" hidden>
+          <label>Файл лицензии (.lic)</label><input id="importLicenseFile" type="file" accept=".lic,application/octet-stream">
+        </div>
       </div>
       <div id="importExistingBaseFields">
         <label>Существующая информационная база 1С</label>
@@ -987,6 +991,10 @@ input[type="checkbox"],input[type="radio"]{
   <label>Пароль PostgreSQL <span class="mut">(для отдельного пользователя обязателен; иначе — из .env)</span></label><input id="dtDbPwd" type="password" autocomplete="new-password">
   <p class="mut">Подключение внутри Docker: postgres:5432. Для каждой новой базы создаётся отдельная БД PostgreSQL. Сервер и порт заданы конфигурацией Docker и здесь не меняются.</p>
   <label>Файл резервной копии .dt</label><input id="dtFile" type="file" accept=".dt,application/octet-stream">
+  <label class="import-check"><input id="dtAddLicense" type="checkbox"> Добавить лицензию</label>
+  <div id="dtLicenseField" hidden>
+    <label>Файл лицензии (.lic)</label><input id="dtLicenseFile" type="file" accept=".lic,application/octet-stream">
+  </div>
   <p class="mut" id="dtDialogHint">Будет создана новая база PostgreSQL и зарегистрирована в кластере 1С. Существующие базы не перезаписываются.</p>
   <div class="row"><button class="b" id="dtOk">Продолжить</button><button class="b sec" id="dtCancel">Отмена</button></div>
 </dialog>
@@ -2481,6 +2489,36 @@ async function runLicenseJob(body) {
     await new Promise(resolve => setTimeout(resolve, 900));
   }
 }
+async function uploadAndActivateLicense(file, statusId) {
+  if (!file) throw new Error('Выберите файл лицензии .lic.');
+  if (!/\.lic$/i.test(file.name) || file.size <= 0 || file.size > 50 * 1024 * 1024) {
+    throw new Error('Выберите непустой файл .lic размером не более 50 МБ.');
+  }
+  const status = $(statusId);
+  status.textContent = 'Загружаю файл лицензии ' + file.name + '…';
+  const uploaded = await new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/upload_license?name=' + encodeURIComponent(file.name));
+    xhr.setRequestHeader('X-Token', TOKEN);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable) status.textContent = 'Загрузка лицензии: ' + Math.round(e.loaded / e.total * 100) + '%';
+    };
+    xhr.onload = () => {
+      let result = {};
+      try { result = JSON.parse(xhr.responseText || '{}'); } catch (_) {}
+      if (xhr.status >= 200 && xhr.status < 300 && !result.error) resolve(result);
+      else reject(new Error(result.error || ('Ошибка загрузки HTTP ' + xhr.status)));
+    };
+    xhr.onerror = () => reject(new Error('Сетевая ошибка при загрузке лицензии'));
+    xhr.send(file);
+  });
+  status.textContent = 'Лицензия загружена. Перезапускаю сервер 1С для её применения…';
+  await runLicenseJob({action:'license_server_activate', filename:uploaded.filename});
+  status.textContent = 'База создана, лицензия ' + uploaded.filename + ' добавлена и применена. Сервер 1С перезапущен.';
+  await loadFiles();
+}
+
 async function loadAutoLicenseBases() {
   const box = $('autoLicenseBases');
   box.innerHTML = '<span class="mut">Загружаю список информационных баз…</span>';
@@ -2765,8 +2803,13 @@ function uploadFileWithProgress(file, prefix = 'upload', ib = '') {
   });
 }
 
+$('dtAddLicense').onchange = () => {
+  $('dtLicenseField').hidden = !$('dtAddLicense').checked;
+  if (!$('dtAddLicense').checked) $('dtLicenseFile').value = '';
+};
 $('dtOk').onclick = async () => {
   const file = $('dtFile').files[0], ib = $('dtName').value.trim();
+  const addLicense = $('dtAddLicense').checked, licenseFile = $('dtLicenseFile').files[0];
   const dbName = $('dtDbName').value.trim() || ib, dbUser = $('dtDbUser').value.trim(), dbPwd = $('dtDbPwd').value;
   if (!/^[A-Za-z0-9_.-]{1,64}$/.test(ib)) { $('uploadStatus').textContent = 'Имя базы 1С: латинские буквы, цифры, точка, дефис или подчёркивание (до 64 символов).'; return; }
   if (!/^[A-Za-z0-9_.-]{1,63}$/.test(dbName)) { $('uploadStatus').textContent = 'Имя базы PostgreSQL должно содержать 1–63 допустимых символа.'; return; }
@@ -2775,6 +2818,9 @@ $('dtOk').onclick = async () => {
   if (dbPwd.length > 200) { $('uploadStatus').textContent = 'Пароль PostgreSQL слишком длинный.'; return; }
   if (!file) { $('uploadStatus').textContent = 'Выберите файл .dt.'; return; }
   if (!/\.dt$/i.test(file.name)) { $('uploadStatus').textContent = 'Поддерживается только файл .dt.'; return; }
+  if (addLicense && (!licenseFile || !/\.lic$/i.test(licenseFile.name) || licenseFile.size <= 0 || licenseFile.size > 50 * 1024 * 1024)) {
+    $('uploadStatus').textContent = 'Для добавления лицензии выберите непустой файл .lic размером не более 50 МБ.'; return;
+  }
   if (file.size <= 0 || file.size > 8 * 1024 * 1024 * 1024) { $('uploadStatus').textContent = 'Размер .dt должен быть от 1 байта до 8 ГБ.'; return; }
   $('dtOk').disabled = true;
   $('dlgDt').close();
@@ -2783,14 +2829,19 @@ $('dtOk').onclick = async () => {
     const result = await uploadFileWithProgress(file, 'upload', ib);
     $('uploadStatus').textContent = 'Архив загружен. ' + (dtLaunchMode === 'startup' ? 'Запускаю сервер и восстанавливаю базу ' : 'Создаю базу ') + ib + '…';
     if (dtLaunchMode === 'startup') {
-      await runAction({action:'start_server_with_dt', ib, filename:result.filename,
-                       db_name:dbName, db_user:dbUser, db_pwd:dbPwd});
+      const body = {action:'start_server_with_dt', ib, filename:result.filename,
+                    db_name:dbName, db_user:dbUser, db_pwd:dbPwd};
+      if (addLicense) await runLicenseJob(body); else await runAction(body);
     } else {
-      await runAction({action:'import_file', ib, filename:result.filename, new_base:true,
-                       user:newBase ? '' : $('importUser').value, pwd:newBase ? '' : $('importPwd').value,
-                       db_name:dbName, db_user:dbUser, db_pwd:dbPwd});
+      const body = {action:'import_file', ib, filename:result.filename, new_base:true,
+                    user:'', pwd:'', db_name:dbName, db_user:dbUser, db_pwd:dbPwd};
+      if (addLicense) await runLicenseJob(body); else await runAction(body);
     }
+    if (addLicense) await uploadAndActivateLicense(licenseFile, 'uploadStatus');
     $('dtFile').value = '';
+    $('dtLicenseFile').value = '';
+    $('dtAddLicense').checked = false;
+    $('dtLicenseField').hidden = true;
   } catch (e) { $('uploadStatus').textContent = 'Ошибка: ' + e.message; }
   finally { $('dtOk').disabled = false; $('uploadProgress').style.display = 'none'; }
 };
@@ -2845,6 +2896,11 @@ $('importFile').onchange = () => {
 $('importNewBase').onchange = () => {
   const creating = $('importNewBase').checked;
   $('importNewBaseFields').hidden = !creating;
+  if (!creating) {
+    $('importAddLicense').checked = false;
+    $('importLicenseFile').value = '';
+    $('importLicenseField').hidden = true;
+  }
   $('importExistingBaseFields').hidden = creating;
   $('import1cCredentials').hidden = creating;
   $('import1cPassword').hidden = creating;
@@ -2856,6 +2912,10 @@ $('importNewBase').onchange = () => {
     importYandexFile = null;
     $('importStatus').textContent = 'Целевая база изменена. Скачайте архив с Яндекс Диска заново.';
   }
+};
+$('importAddLicense').onchange = () => {
+  $('importLicenseField').hidden = !$('importAddLicense').checked;
+  if (!$('importAddLicense').checked) $('importLicenseFile').value = '';
 };
 $('importBase').onchange = async () => {
   if (importYandexFile && importYandexFile.ib !== currentImportTarget()) {
@@ -2897,6 +2957,11 @@ $('uploadImport').onclick = async () => {
   if (!/\.dt$/i.test(filename)) { $('importStatus').textContent = 'Поддерживается только файл .dt.'; return; }
   if (newBase && dbName && !/^[A-Za-z0-9_.-]{1,63}$/.test(dbName)) { $('importStatus').textContent = 'Имя PostgreSQL: 1–63 допустимых символа.'; return; }
   const dbUser = $('importDbUser').value.trim(), dbPwd = $('importDbPwd').value;
+  const addLicense = newBase && $('importAddLicense').checked;
+  const licenseFile = addLicense ? $('importLicenseFile').files[0] : null;
+  if (addLicense && (!licenseFile || !/\.lic$/i.test(licenseFile.name) || licenseFile.size <= 0 || licenseFile.size > 50 * 1024 * 1024)) {
+    $('importStatus').textContent = 'Для добавления лицензии выберите непустой файл .lic размером не более 50 МБ.'; return;
+  }
   if (newBase && (!!dbUser !== !!dbPwd)) { $('importStatus').textContent = 'Для отдельного пользователя PostgreSQL укажите и логин, и пароль; иначе оставьте оба поля пустыми для использования .env.'; return; }
   if (file && file.size <= 0) { $('importStatus').textContent = 'Выбранный файл пуст.'; return; }
   if (file && file.size > 8 * 1024 * 1024 * 1024) { $('importStatus').textContent = 'Размер файла .dt не должен превышать 8 ГБ.'; return; }
@@ -2908,11 +2973,16 @@ $('uploadImport').onclick = async () => {
     const result = file ? await uploadFileWithProgress(file, 'import', ib) : remoteFile;
     $('importStatus').textContent = 'Файл готов: ' + (result.path || result.filename) + '. Запускаю импорт в базу ' + ib + '…';
     await saveImportDescription(ib);
-    await runAction({action:'import_file', ib, filename:result.filename, new_base:newBase,
-                     db_name:newBase ? dbName : '',
-                     user:$('importUser').value, pwd:$('importPwd').value,
-                     db_user:dbUser, db_pwd:dbPwd});
+    const importBody = {action:'import_file', ib, filename:result.filename, new_base:newBase,
+                        db_name:newBase ? dbName : '',
+                        user:$('importUser').value, pwd:$('importPwd').value,
+                        db_user:dbUser, db_pwd:dbPwd};
+    if (addLicense) await runLicenseJob(importBody); else await runAction(importBody);
+    if (addLicense) await uploadAndActivateLicense(licenseFile, 'importStatus');
     $('importFile').value = '';
+    $('importLicenseFile').value = '';
+    $('importAddLicense').checked = false;
+    $('importLicenseField').hidden = true;
     importYandexFile = null;
     $('dlgImport').close();
   } catch (e) { $('importStatus').textContent = 'Ошибка: ' + e.message; }
