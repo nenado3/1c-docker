@@ -74,7 +74,10 @@
 - `manager/api/handler.py` — HTTP-обработчик запросов.
 - `manager/api/routes.py` — GET-маршруты API; адреса и формат ответов сохранены.
 - `manager/data/auth.py` — пароль администратора и сессии; `auth.json` остаётся в корне `1c-manager`.
+- `manager/data/credentials.py` — реквизиты информационных баз.
+- `manager/data/descriptions.py` — описания информационных баз.
 - `manager/services/docker.py` — вызовы Docker CLI.
+- `manager/services/actions.py` — сценарии выполнения команд и фоновых действий.
 - `manager/utils/validation.py` — общие проверки имён, UUID и лимитов памяти.
 - `pages/index.html`, `pages/login.html` — страницы веб-интерфейса.
 - `app.py` — короткая точка входа для существующего способа запуска.
