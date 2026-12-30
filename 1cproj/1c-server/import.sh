@@ -8,10 +8,15 @@ cd "$SCRIPT_DIR"
 die(){ echo "ОШИБКА: $*" >&2; exit 1; }
 [[ $# -ge 3 ]] || die "использование: import.sh <ИБ> <файл> <dt|cf> [пользователь1С] [пароль1С] [пользовательБД] [парольБД] [абсолютный путь]"
 IB="$1"; FILE="$2"; KIND="${3,,}"; USER_1C="${4:-}"; PASS_1C="${5:-}"
-DB_USER_ARG="${6:-}"; DB_PASS_ARG="${7:-}"; UPLOAD_PATH="${8:-}"; NEW_BASE_ONLY="${9:-}"; DB_NAME_ARG="${10:-}"
+DB_USER_ARG="${6:-}"; DB_PASS_ARG="${7:-}"; UPLOAD_PATH="${8:-}"; NEW_BASE_ONLY="${9:-}"; DB_NAME_ARG="${10:-}"; LICENSE_FILE="${11:-}"
 [[ "$IB" =~ ^[A-Za-z0-9_.-]{1,64}$ && "$IB" != "." && "$IB" != ".." ]] || die "недопустимое имя ИБ"
 [[ "$FILE" =~ ^[A-Za-z0-9_.-]{1,180}\.(dt|cf)$ && "${FILE##*.}" == "$KIND" ]] || die "недопустимое имя/расширение файла"
 [[ "$KIND" == dt || "$KIND" == cf ]] || die "тип должен быть dt или cf"
+if [[ -n "$LICENSE_FILE" ]]; then
+  [[ "$NEW_BASE_ONLY" == "new" && "$KIND" == "dt" ]] || die "лицензию можно добавить только при создании новой ИБ из .dt"
+  [[ "$LICENSE_FILE" =~ ^[A-Za-z0-9_.-]{1,176}\.lic$ ]] || die "недопустимое имя файла лицензии"
+  [[ -s "$SCRIPT_DIR/licenses/$LICENSE_FILE" ]] || die "файл лицензии не найден или пуст: $SCRIPT_DIR/licenses/$LICENSE_FILE"
+fi
 # Для новой ИБ нельзя подхватывать DB_NAME из .env: там может оставаться имя
 # старой базы (например mybase), из-за чего новая ИБ mybase2 подключится к ней.
 if [[ "$NEW_BASE_ONLY" == "new" ]]; then
@@ -171,4 +176,12 @@ if [[ "$NEW_BASE_ONLY" == "new" && "$DB_USER" != "$PG_ADMIN_USER" ]]; then
   revoke_import_superuser
   trap - EXIT
   log "Временные права SUPERUSER у пользователя PostgreSQL '$DB_USER' отозваны."
+fi
+
+# Лицензия активируется только после успешного завершения всех шагов создания
+# и восстановления .dt. Активация входит в эту же задачу и не может обогнать импорт.
+if [[ -n "$LICENSE_FILE" ]]; then
+  log "Восстановление .dt завершено успешно. Активирую лицензию '$LICENSE_FILE'."
+  bash "$SCRIPT_DIR/license.sh" activate "$LICENSE_FILE"
+  log "Лицензия '$LICENSE_FILE' применена после завершения создания базы."
 fi
