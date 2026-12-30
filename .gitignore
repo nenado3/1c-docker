@@ -27,3 +27,7 @@ __pycache__/
 **/.backup-schedule.json.tmp
 **/base_credentials.json
 **/base_credentials.json.tmp
+
+# Web manager administrator credentials
+1cproj/1c-manager/auth.json
+1cproj/1c-manager/auth.json.tmp
