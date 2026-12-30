@@ -1185,7 +1185,7 @@ function memoryInputValue(value) {
   return (!raw || raw === '0') ? '0' : formatMemoryValue(raw);
 }
 function parseMemoryInput(value) {
-  const raw = String(value == null ? '' : value).trim().replace(/\\s+/g, '').replace(',', '.').toLowerCase();
+  const raw = String(value == null ? '' : value).trim().replace(/\s+/g, '').replace(',', '.').toLowerCase();
   if (raw === '0') return '0';
   const match = raw.match(/^([0-9]{1,6})(b|bytes?|k|kb|kib|m|mb|mib|g|gb|gib)?$/);
   if (!match) return null;
