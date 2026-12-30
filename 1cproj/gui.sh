@@ -25,14 +25,17 @@ if command -v systemctl >/dev/null 2>&1 && systemctl cat "$SERVICE" >/dev/null 2
     sudo systemctl start "$SERVICE"
   fi
 
-  # Токен генерируется при старте приложения. Берём последнюю ссылку из
-  # журнала действующей службы, не печатая секрет в терминал.
+  # Токен генерируется при старте приложения. Берём URL только из строки,
+  # следующей непосредственно за сообщением о запуске менеджера.
   URL=""
   for _ in {1..30}; do
     URL="$(journalctl -u "$SERVICE" -o cat --no-pager 2>/dev/null \
-      | grep -Eo 'http://127\.0\.0\.1:[0-9]+/\?token=[^[:space:]]+' \
-      | tail -n 1 || true)"
-    [[ -n "$URL" ]] && break
+      | grep -A1 'Менеджер 1С запущен на ' \
+      | grep -Eo 'https?://[^[:space:]]+' \
+      | tail -n 1 \
+      | sed 's/[),;.]$//' || true)"
+    [[ "$URL" == http://* && "$URL" == *'?token='* ]] && break
+    URL=""
     sleep 1
   done
 

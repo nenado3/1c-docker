@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Менеджер контейнеров 1С: локальная веб-панель (только стандартная библиотека Python).
-Слушает только 127.0.0.1, требует случайный токен, выполняет лишь заранее заданные действия."""
+"""Менеджер контейнеров 1С: веб-панель для локальной сети (только стандартная библиотека Python).
+Слушает LAN-адрес сервера, требует случайный токен и выполняет лишь заранее заданные действия."""
 import argparse, json, os, re, secrets, shlex, shutil, signal, socket, subprocess, sys, tempfile, threading, time, webbrowser
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -51,6 +51,114 @@ def dk(*args, timeout=40):
 # ---------------- hourly container history ----------------
 container_history_lock = threading.Lock()
 CONTAINER_HISTORY_FILE = os.path.join(HERE, "container_stats_history.json")
+BASE_DESCRIPTIONS_FILE = os.path.join(HERE, "base_descriptions.json")
+BASE_CREDENTIALS_FILE = os.path.join(HERE, "base_credentials.json")
+base_credentials_lock = threading.Lock()
+
+
+def load_base_credentials():
+    try:
+        with open(BASE_CREDENTIALS_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def get_base_credentials(name):
+    if not NAME_RE.fullmatch(str(name or "")):
+        return {}
+    with base_credentials_lock:
+        item = load_base_credentials().get(name, {})
+    return item if isinstance(item, dict) else {}
+
+
+def effective_base_credentials(name, username="", password=""):
+    """Явно переданные реквизиты имеют приоритет; пустые дополняются настройками базы."""
+    defaults = get_base_credentials(name)
+    return (str(username or "").strip() or str(defaults.get("username") or "").strip(),
+            str(password or "") or str(defaults.get("password") or ""))
+
+
+def save_base_credentials(name, username, password="", clear_password=False,
+                         db_username="", db_password="", clear_db_password=False):
+    name = str(name or "").strip()
+    username = str(username or "").strip()
+    password = str(password or "")
+    db_username = str(db_username or "").strip()
+    db_password = str(db_password or "")
+    if not NAME_RE.fullmatch(name):
+        raise ValueError("недопустимое имя информационной базы")
+    if len(username) > 128 or len(password) > 1024 or len(db_username) > 128 or len(db_password) > 1024:
+        raise ValueError("логин или пароль слишком длинный")
+    if any(ord(ch) < 32 for ch in username + password + db_username + db_password):
+        raise ValueError("логин и пароль не должны содержать управляющие символы")
+    if db_username and not NAME_RE.fullmatch(db_username):
+        raise ValueError("недопустимое имя пользователя PostgreSQL")
+    with base_credentials_lock:
+        data = load_base_credentials()
+        previous = data.get(name, {})
+        if not isinstance(previous, dict):
+            previous = {}
+        saved_password = "" if clear_password else (password or str(previous.get("password") or ""))
+        saved_db_password = "" if clear_db_password else (db_password or str(previous.get("db_password") or ""))
+        if username or saved_password or db_username or saved_db_password:
+            data[name] = {"username": username, "password": saved_password,
+                          "db_username": db_username, "db_password": saved_db_password}
+        else:
+            data.pop(name, None)
+        tmp = BASE_CREDENTIALS_FILE + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, BASE_CREDENTIALS_FILE)
+    return {"ok": True, "name": name, "username": username,
+            "has_password": bool(saved_password), "db_username": db_username,
+            "has_db_password": bool(saved_db_password)}
+
+
+def infobase_name_by_id(infobase_id):
+    if not UUID_RE.fullmatch(str(infobase_id or "")):
+        return ""
+    result = dk("exec", "onec-server", "bash", "-c", RAC["infobases"])
+    if result.returncode:
+        return ""
+    item = next((x for x in parse_rac(result.stdout) if x.get("infobase") == infobase_id), {})
+    return item.get("name") or item.get("Name") or ""
+
+
+def effective_credentials_for_id(infobase_id, username="", password=""):
+    name = infobase_name_by_id(infobase_id)
+    return effective_base_credentials(name, username, password), name
+
+
+def load_base_descriptions():
+    try:
+        with open(BASE_DESCRIPTIONS_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_base_description(name, description):
+    name = str(name or "").strip()
+    description = str(description or "").strip()
+    if not NAME_RE.fullmatch(name):
+        raise ValueError("недопустимое имя информационной базы")
+    if len(description) > 1000 or any(ord(ch) < 32 and ch not in "\n\t" for ch in description):
+        raise ValueError("описание должно быть не длиннее 1000 символов и не содержать управляющих символов")
+    data = load_base_descriptions()
+    if description:
+        data[name] = description
+    else:
+        data.pop(name, None)
+    tmp = BASE_DESCRIPTIONS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, BASE_DESCRIPTIONS_FILE)
+    return {"ok": True, "name": name}
 
 
 def collect_container_stats():
@@ -149,6 +257,61 @@ def parse_rac(text):
     return items
 
 
+
+def rac_infobase_details(infobase_id, infobase_name=""):
+    """Получает параметры ИБ, используя сохранённые учётные данные при необходимости."""
+    if not UUID_RE.fullmatch(str(infobase_id or "")):
+        return {}
+
+    # Сначала пробуем запрос без авторизации в самой ИБ. Если RAC требует
+    # администратора ИБ, используем уже сохранённые для этой базы реквизиты
+    # расписаний резервного копирования или обновления.
+    credentials = []
+    if infobase_name:
+        default_credential = get_base_credentials(infobase_name)
+        default_pair = (str(default_credential.get("username") or "").strip(),
+                        str(default_credential.get("password") or ""))
+        if default_pair[0] or default_pair[1]:
+            credentials.append(default_pair)
+        with backup_schedule_lock:
+            backup_credential = dict((backup_schedule.get("credentials") or {}).get(infobase_name, {}))
+        with update_schedule_lock:
+            update_credential = dict((update_schedule.get("credentials") or {}).get(infobase_name, {}))
+            if not update_credential:
+                update_credential = {
+                    "username": update_schedule.get("username", ""),
+                    "password": update_schedule.get("password", "")
+                }
+        for item in (backup_credential, update_credential):
+            username = str(item.get("username") or "").strip()
+            password = str(item.get("password") or "")
+            if username or password:
+                pair = (username, password)
+                if pair not in credentials:
+                    credentials.append(pair)
+
+    last_error = ""
+    for username, password in [("", "")] + credentials:
+        command = RAC_PRE + (
+            'if [ -n "$2" ] || [ -n "$3" ]; then '
+            '$R infobase info --cluster=$C --infobase="$1" '
+            '--infobase-user="$2" --infobase-pwd="$3"; '
+            'else $R infobase info --cluster=$C --infobase="$1"; fi'
+        )
+        result = dk("exec", "onec-server", "bash", "-c", command, "_",
+                    str(infobase_id), username, password)
+        output = (result.stdout or "") + ("\n" + result.stderr if result.stderr else "")
+        parsed = parse_rac(output)
+        if result.returncode == 0 and parsed:
+            details = parsed[0]
+            db_name = details.get("db-name") or details.get("db_name") or details.get("db-name ")
+            if db_name:
+                details["db-name"] = db_name
+                return details
+        last_error = (result.stderr or result.stdout or "RAC не вернул параметры базы SQL").strip()
+    return {"db-name-error": last_error[:500]} if last_error else {"db-name-error": "Не удалось получить параметры SQL"}
+
+
 def read_env(d):
     env, p = {}, os.path.join(d, ".env")
     if os.path.isfile(p):
@@ -188,8 +351,7 @@ def write_env_value(path, key, value):
 ENV_SETTINGS = {
     "server": {
         "ONEC_VERSION": "Версия платформы 1С", "POSTGRES_USER": "Пользователь PostgreSQL",
-        "POSTGRES_PASSWORD": "Пароль PostgreSQL", "IB_NAME": "Имя информационной базы по умолчанию",
-        "DB_NAME": "Имя базы PostgreSQL по умолчанию", "DB_USER": "Пользователь БД по умолчанию",
+        "POSTGRES_PASSWORD": "Пароль PostgreSQL",
         "SERVER_BASE_IMAGE": "Базовый образ сервера", "POSTGRES_BASE_IMAGE": "Базовый образ PostgreSQL",
         "BACKUP_DIR": "Каталог резервных копий", "SERVER_MEMORY_LIMIT": "Лимит памяти сервера",
         "POSTGRES_MEMORY_LIMIT": "Лимит памяти PostgreSQL"
@@ -560,8 +722,16 @@ def do_action(body):
         uploaded_file = os.path.join(backup_base_dir(ib, "dt"), filename)
         if not os.path.isfile(uploaded_file) or os.path.getsize(uploaded_file) <= 0:
             raise ValueError("Загруженный .dt не найден или пуст: %s" % uploaded_file)
+        license_filename = str(body.get("license_filename") or "").strip()
+        if license_filename:
+            if not re.fullmatch(r"[A-Za-z0-9_.-]{1,176}\.lic", license_filename, re.I):
+                raise ValueError("недопустимое имя файла лицензии")
+            license_path = os.path.join(data_dir("licenses"), license_filename)
+            if not os.path.isfile(license_path) or os.path.getsize(license_path) <= 0:
+                raise ValueError("файл лицензии не найден или пуст: %s" % license_path)
         return script_job("Запуск сервера и создание базы %s из .dt" % ib, "server",
-                          "start-with-dt.sh", ib, filename, uploaded_file, db_name, db_user, db_pwd)
+                          "start-with-dt.sh", ib, filename, uploaded_file, db_name, db_user, db_pwd,
+                          license_filename)
     if a == "backup_dt":
         ib = need(body, "ib", NAME_RE)
         # Защита на стороне сервера: выгрузка запрещена, пока в базе есть сеансы.
@@ -585,12 +755,12 @@ def do_action(body):
         if active:
             raise ValueError("В базе «%s» активны пользователи (%d сеанс(ов)). Завершите их и обновите список." %
                              (ib, len(active)))
-        user, pwd = str(body.get("user", "")).strip(), str(body.get("pwd", ""))
+        user, pwd = effective_base_credentials(ib, body.get("user", ""), body.get("pwd", ""))
         args = [ib] + ([user, pwd] if user else [])
         return script_job("Выгрузка .dt базы %s" % ib, "server", "backup.sh", *args)
     if a == "backup_cf":
         ib = need(body, "ib", NAME_RE)
-        user, pwd = str(body.get("user", "")).strip(), str(body.get("pwd", ""))
+        user, pwd = effective_base_credentials(ib, body.get("user", ""), body.get("pwd", ""))
         args = ["--cf", ib] + ([user, pwd] if user else [])
         return script_job("Выгрузка .cf конфигурации базы %s" % ib, "server", "backup.sh", *args)
     if a == "import_file":
@@ -598,13 +768,24 @@ def do_action(body):
         filename = need(body, "filename", re.compile(r"^[A-Za-z0-9_.-]{1,180}\.(dt|cf)$", re.I), 190)
         kind = filename.rsplit(".", 1)[1].lower()
         new_base = bool(body.get("new_base"))
-        user, pwd = str(body.get("user", "")).strip(), str(body.get("pwd", ""))
+        license_filename = str(body.get("license_filename") or "").strip()
+        if license_filename:
+            if not new_base or kind != "dt":
+                raise ValueError("автоматическое добавление лицензии доступно только при создании новой ИБ из .dt")
+            if not re.fullmatch(r"[A-Za-z0-9_.-]{1,176}\.lic", license_filename, re.I):
+                raise ValueError("недопустимое имя файла лицензии")
+            license_path = os.path.join(data_dir("licenses"), license_filename)
+            if not os.path.isfile(license_path) or os.path.getsize(license_path) <= 0:
+                raise ValueError("файл лицензии не найден или пуст: %s" % license_path)
+        # Новая ИБ создаётся без пользователей 1С: авторизация 1С при создании не нужна.
+        user, pwd = ("", "") if new_base else effective_base_credentials(ib, body.get("user", ""), body.get("pwd", ""))
         # реквизиты PostgreSQL можно задать в панели; пустые — берутся из .env
         db_name = str(body.get("db_name") or ib).strip()
         if new_base and not re.fullmatch(r"[A-Za-z0-9_.-]{1,63}", db_name):
             raise ValueError("имя базы PostgreSQL должно содержать 1–63 допустимых символа")
-        db_user = str(body.get("db_user", "")).strip()
-        db_pwd = str(body.get("db_pwd", ""))
+        saved_credentials = get_base_credentials(ib)
+        db_user = str(body.get("db_user") or saved_credentials.get("db_username") or "").strip()
+        db_pwd = str(body.get("db_pwd") or saved_credentials.get("db_password") or "")
         if db_user and not NAME_RE.match(db_user):
             raise ValueError("недопустимое имя пользователя PostgreSQL")
         if new_base and bool(db_user) != bool(db_pwd):
@@ -637,7 +818,8 @@ def do_action(body):
             if active:
                 raise ValueError("обновление заблокировано: в базе %s остаётся активных сеансов: %d" % (ib, len(active)))
         # Девятый аргумент включает строгий режим: только новая ИБ и новая БД PostgreSQL.
-        args = [ib, filename, kind, user, pwd, db_user, db_pwd, uploaded_file, "new" if new_base else "", db_name if new_base else ""]
+        args = [ib, filename, kind, user, pwd, db_user, db_pwd, uploaded_file,
+                "new" if new_base else "", db_name if new_base else "", license_filename]
         title = "Создание базы %s из .dt" % ib if new_base else "Импорт .%s в базу %s" % (kind, ib)
         return script_job(title, "server", "import.sh", *args)
     if a == "backup_pg":
@@ -727,13 +909,17 @@ def do_action(body):
             raise ValueError("выберите хотя бы одну информационную базу")
         if any(not isinstance(i, str) or not UUID_RE.fullmatch(i) for i in ids):
             raise ValueError("получен некорректный идентификатор информационной базы")
-        ib_user = need(body, "ib_user", maxlen=128)
-        ib_pwd = need(body, "ib_pwd", maxlen=256)
-        # Все UUID проверены; обновляем разрешение последовательно одним заданием.
+        # Для каждой ИБ используем её собственные сохранённые реквизиты;
+        # введённые вручную значения остаются общим переопределением.
+        manual_user, manual_password = str(body.get("ib_user", "")).strip(), str(body.get("ib_pwd", ""))
         commands = ["set -e", "R=/opt/1cv8/current/rac",
                     'C=$("$R" cluster list 2>&1 | awk \'/^cluster/{print $3; exit}\')',
                     '[ -n "$C" ] || { echo "Кластер 1С не найден" >&2; exit 3; }']
         for infobase_id in ids:
+            (ib_user, ib_pwd), _base_name = effective_credentials_for_id(
+                infobase_id, manual_user, manual_password)
+            if not ib_user:
+                raise ValueError("для одной из выбранных баз не заданы учётные данные 1С")
             commands.append('"$R" infobase update --cluster="$C" --infobase="%s" --infobase-user=%s --infobase-pwd=%s --license-distribution=allow' %
                             (infobase_id, shlex.quote(ib_user), shlex.quote(ib_pwd)))
         script = "\n".join(commands)
@@ -757,14 +943,16 @@ def do_action(body):
         return rac_job("Создание базы %s" % n, "create", n, db, need(body, "db_user", NAME_RE), need(body, "db_pwd"))
     if a == "infobase_drop":
         i = need(body, "id", UUID_RE)
-        ib_user = need(body, "ib_user", maxlen=128)
-        ib_pwd = need(body, "ib_pwd", maxlen=256)
+        (ib_user, ib_pwd), _base_name = effective_credentials_for_id(i, body.get("ib_user", ""), body.get("ib_pwd", ""))
+        if not ib_user:
+            raise ValueError("для этой базы не заданы учётные данные 1С")
         return rac_job("Удаление базы %s" % i, "drop", i, ib_user, ib_pwd,
                        "--drop-database" if body.get("drop_db") else "")
     if a == "infobase_sessions_allow_user":
         i = need(body, "id", UUID_RE)
-        ib_user = need(body, "ib_user", maxlen=128)
-        ib_pwd = need(body, "ib_pwd", maxlen=256)
+        (ib_user, ib_pwd), _base_name = effective_credentials_for_id(i, body.get("ib_user", ""), body.get("ib_pwd", ""))
+        if not ib_user:
+            raise ValueError("для этой базы не заданы учётные данные 1С")
         permission_code = need(body, "permission_code", re.compile(r"^[A-Za-z0-9_-]{8,64}$"), 64)
         commands = ["set -e", "R=/opt/1cv8/current/rac",
                     'C=$("$R" cluster list 2>&1 | awk \'/^cluster/{print $3; exit}\')',
@@ -777,8 +965,9 @@ def do_action(body):
                        cfg["docker"] + ["exec", "onec-server", "bash", "-lc", "; ".join(commands)])
     if a == "infobase_sessions_lock":
         i = need(body, "id", UUID_RE)
-        ib_user = need(body, "ib_user", maxlen=128)
-        ib_pwd = need(body, "ib_pwd", maxlen=256)
+        (ib_user, ib_pwd), _base_name = effective_credentials_for_id(i, body.get("ib_user", ""), body.get("ib_pwd", ""))
+        if not ib_user:
+            raise ValueError("для этой базы не заданы учётные данные 1С")
         locked = body.get("locked")
         if not isinstance(locked, bool):
             raise ValueError("не задано состояние блокировки")
@@ -1449,6 +1638,10 @@ def run_weekly_update_base(base, settings, run_id):
             raise RuntimeError("обнаружены активные сеансы (%d)" % len(active))
         credential = (settings.get("credentials") or {}).get(base, {})
         if not isinstance(credential, dict): credential = {}
+        default_user, default_password = effective_base_credentials(
+            base, credential.get("username", ""), credential.get("password", ""))
+        credential = dict(credential)
+        credential["username"], credential["password"] = default_user, default_password
         if settings.get("terminate_users"):
             lock_info = lock_infobase_for_backup(base, {"username": credential.get("username", ""),
                 "password": credential.get("password", "")}, keep_sessions_denied=True)
@@ -1542,6 +1735,9 @@ def run_backup_base(base, monthly_run, maximum, run_id):
         backup_env["DOCKER"] = " ".join(cfg["docker"])
         with backup_schedule_lock:
             credential = dict((backup_schedule.get("credentials") or {}).get(base, {}))
+        default_user, default_password = effective_base_credentials(
+            base, credential.get("username", ""), credential.get("password", ""))
+        credential["username"], credential["password"] = default_user, default_password
         lock_info = lock_infobase_for_backup(base, credential)
         if run["cancel"].is_set(): raise RuntimeError("Остановлено пользователем")
         command = ["bash", os.path.join(cfg["server_dir"], "backup.sh"), base,
@@ -1826,14 +2022,21 @@ def api_get(path, q):
         r = dk("exec", "onec-server", "bash", "-c", RAC[key], "_")
         if r.returncode != 0:
             return {"error": (r.stderr or r.stdout).strip() or "rac завершился с ошибкой", "items": []}
-        return {"items": parse_rac(r.stdout)}
+        items = parse_rac(r.stdout)
+        if key == "infobases":
+            # summary list содержит имя и UUID, но не всегда включает параметры СУБД.
+            # Запрашиваем полную информацию отдельно для каждой ИБ.
+            for item in items:
+                details = rac_infobase_details(item.get("infobase", ""), item.get("name", ""))
+                item.update({k: v for k, v in details.items() if v})
+        return {"items": items}
     if path == "/api/pg":
         r = dk("exec", "onec-postgres", "runuser", "-u", "postgres", "--", "/usr/local/pgbin/psql", "-d", "postgres",
                "-At", "-F", "|", "-c",
-               "SELECT datname, pg_size_pretty(pg_database_size(datname)) FROM pg_database WHERE NOT datistemplate ORDER BY 1")
+               "SELECT datname, pg_size_pretty(pg_database_size(datname)), pg_get_userbyid(datdba) FROM pg_database WHERE NOT datistemplate ORDER BY 1")
         if r.returncode != 0:
             return {"error": (r.stderr or r.stdout).strip(), "items": []}
-        items = [dict(zip(("name", "size"), l.split("|", 1))) for l in r.stdout.splitlines() if "|" in l]
+        items = [dict(zip(("name", "size", "owner"), l.split("|", 2))) for l in r.stdout.splitlines() if l.count("|") >= 2]
         roles_sql = """
             SELECT r.rolname,
                    r.rolsuper::text,
@@ -1907,8 +2110,13 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _auth(self, q):
-        host = (self.headers.get("Host") or "").split(":")[0]
-        if host not in ("127.0.0.1", "localhost"):
+        # Разрешаем только локальные адреса интерфейсов сервера, чтобы сохранить
+        # защиту Host от DNS-rebinding, но разрешить подключение из LAN.
+        try:
+            host = urlparse("//" + (self.headers.get("Host") or "")).hostname
+        except ValueError:
+            return False
+        if not host or host.lower() not in cfg.get("allowed_hosts", set()):
             return False
         tok = self.headers.get("X-Token") or q.get("token", [""])[0]
         return secrets.compare_digest(tok, cfg["token"])
@@ -1921,6 +2129,19 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/":
                 html = open(os.path.join(HERE, "index.html"), "rb").read()
                 return self._send(200, html, "text/html; charset=utf-8")
+            if u.path == "/api/base_descriptions":
+                return self._send(200, {"items": load_base_descriptions()})
+            if u.path == "/api/base_credentials":
+                name = str(q.get("name", [""])[0] or "").strip()
+                if not NAME_RE.fullmatch(name):
+                    return self._send(400, {"error": "укажите корректное имя информационной базы"})
+                item = get_base_credentials(name)
+                return self._send(200, {"name": name, "username": item.get("username", ""),
+                                        "password": item.get("password", ""),
+                                        "has_password": bool(item.get("password")),
+                                        "db_username": item.get("db_username", ""),
+                                        "db_password": item.get("db_password", ""),
+                                        "has_db_password": bool(item.get("db_password"))})
             if u.path == "/download":
                 kind, name = q.get("dir", [""])[0], q.get("name", [""])[0]
                 # name может быть с вложенными папками (backup просматриваются на веб целиком);
@@ -1963,6 +2184,19 @@ class H(BaseHTTPRequestHandler):
             return self._send(403, {"error": "доступ запрещён"})
         try:
             n = int(self.headers.get("Content-Length") or 0)
+            if u.path == "/api/base_descriptions":
+                if n <= 0 or n > 4096:
+                    return self._send(400, {"error": "некорректный запрос описания базы"})
+                payload = json.loads(self.rfile.read(n).decode("utf-8"))
+                return self._send(200, save_base_description(payload.get("name"), payload.get("description", "")))
+            if u.path == "/api/base_credentials":
+                if n <= 0 or n > 8192:
+                    return self._send(400, {"error": "некорректный запрос учётных данных базы"})
+                payload = json.loads(self.rfile.read(n).decode("utf-8"))
+                return self._send(200, save_base_credentials(
+                    payload.get("name"), payload.get("username", ""), payload.get("password", ""),
+                    payload.get("clear_password") is True, payload.get("db_username", ""),
+                    payload.get("db_password", ""), payload.get("clear_db_password") is True))
             if u.path == "/api/yandex_dt":
                 if n <= 0 or n > 8192:
                     return self._send(400, {"error": "передайте ссылку на публичный файл Яндекс Диска"})
@@ -2248,11 +2482,18 @@ def main():
     ap = argparse.ArgumentParser(description="Менеджер контейнеров 1С")
     ap.add_argument("--server-dir", default=os.path.join(HERE, "..", "1c-server"))
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--host", default=None, help="адрес прослушивания (по умолчанию LAN IPv4 сервера; 127.0.0.1 — только локально)")
     ap.add_argument("--token", default=None, help="фиксированный токен (по умолчанию случайный)")
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
+    lan_ip = server_lan_ip()
+    bind_host = a.host or lan_ip
+    allowed_hosts = {"127.0.0.1", "localhost", socket.gethostname().lower(), lan_ip.lower()}
+    if bind_host not in ("0.0.0.0", "::"):
+        allowed_hosts.add(bind_host.lower())
     cfg.update(server_dir=os.path.abspath(a.server_dir),
-               token=a.token or secrets.token_urlsafe(16), docker=detect_docker())
+               token=a.token or secrets.token_urlsafe(24), docker=detect_docker(),
+               bind_host=bind_host, allowed_hosts=allowed_hosts)
     load_backup_schedule()
     load_update_schedule()
     migrate_legacy_backups()
@@ -2260,13 +2501,16 @@ def main():
     threading.Thread(target=automatic_update_loop, daemon=True, name="automatic-updates").start()
     threading.Thread(target=hourly_container_history_loop, daemon=True, name="container-history").start()
     try:
-        srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
+        srv = ThreadingHTTPServer((bind_host, a.port), H)
     except OSError as e:
         print("Не удалось запустить веб-панель на порту %d: %s" % (a.port, e), file=sys.stderr)
         print("Возможно, другая копия панели уже работает. Остановите её или выберите другой порт через --port.", file=sys.stderr)
         return 2
-    url = "http://127.0.0.1:%d/?token=%s" % (a.port, cfg["token"])
-    print("Менеджер 1С запущен. Откройте в браузере:\n  %s" % url)
+    link_host = lan_ip if bind_host in ("0.0.0.0", "::") else bind_host
+    if ":" in link_host and not link_host.startswith("["):
+        link_host = "[" + link_host + "]"
+    url = "http://%s:%d/?token=%s" % (link_host, a.port, cfg["token"])
+    print("Менеджер 1С запущен на %s:%d. Откройте в браузере:\n  %s" % (bind_host, a.port, url))
     print("Docker: %s" % (" ".join(cfg["docker"]) if cfg["docker"] else "НЕДОСТУПЕН (см. подсказку в панели)"))
     print("Остановка: Ctrl+C")
     if not a.no_browser:
