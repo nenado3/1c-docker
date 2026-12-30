@@ -30,28 +30,30 @@ case "$ACTION" in
   restart) apache_reload ;;
   status) if apache_running; then echo "Apache запущен."; else echo "Apache остановлен."; fi; apache2ctl -S ;;
   publish|delete)
-    valid_name "$NAME" || fail "недопустимое имя публикации"
+    valid_name "$NAME" || fail "недопустимое имя базы"
+    PUBLICATION_NAME="${3:-$NAME}"
+    valid_name "$PUBLICATION_NAME" || fail "недопустимое имя веб-публикации"
     WEBINST=""
     for candidate in "$BIN/webinst" /opt/1cv8/*/webinst; do
       if [[ -x "$candidate" ]]; then WEBINST="$candidate"; break; fi
     done
     [[ -n "$WEBINST" ]] || fail "webinst не найден. Проверьте, что компонент ws установлен в образе 1С."
     if [[ "$ACTION" == "publish" ]]; then
-      mkdir -p "$WEB_ROOT/$NAME"
-      chown -R usr1cv8:grp1cv8 "$WEB_ROOT/$NAME"
-      echo "Публикация базы '$NAME' на Apache 2.4..."
-      "$WEBINST" -publish -apache24 -wsdir "$NAME" -dir "$WEB_ROOT/$NAME" -connstr "Srvr=localhost;Ref=$NAME;" -confpath "$APACHE_CONF"
-      chown -R usr1cv8:grp1cv8 "$WEB_ROOT/$NAME"
+      mkdir -p "$WEB_ROOT/$PUBLICATION_NAME"
+      chown -R usr1cv8:grp1cv8 "$WEB_ROOT/$PUBLICATION_NAME"
+      echo "Публикация базы '$NAME' под именем '$PUBLICATION_NAME' на Apache 2.4..."
+      "$WEBINST" -publish -apache24 -wsdir "$PUBLICATION_NAME" -dir "$WEB_ROOT/$PUBLICATION_NAME" -connstr "Srvr=localhost;Ref=$NAME;" -confpath "$APACHE_CONF"
+      chown -R usr1cv8:grp1cv8 "$WEB_ROOT/$PUBLICATION_NAME"
       apache2ctl configtest
       apache_reload
-      echo "Веб-клиент опубликован: http://<IP-сервера>/$NAME"
+      echo "Веб-клиент опубликован: http://<IP-сервера>/$PUBLICATION_NAME"
     else
-      echo "Удаление публикации '$NAME'..."
-      "$WEBINST" -delete -apache24 -wsdir "$NAME" -confpath "$APACHE_CONF"
-      rm -rf -- "$WEB_ROOT/$NAME"
+      echo "Удаление публикации '$PUBLICATION_NAME' базы '$NAME'..."
+      "$WEBINST" -delete -apache24 -wsdir "$PUBLICATION_NAME" -confpath "$APACHE_CONF"
+      rm -rf -- "$WEB_ROOT/$PUBLICATION_NAME"
       apache2ctl configtest
       apache_reload
-      echo "Публикация '$NAME' удалена."
+      echo "Публикация '$PUBLICATION_NAME' удалена."
     fi
     ;;
   *) fail "использование: manage-web.sh {start|stop|restart|status|publish|delete} [имя-базы]" ;;
