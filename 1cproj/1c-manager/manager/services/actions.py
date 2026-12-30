@@ -275,7 +275,13 @@ def do_action(body):
         return run_job("Apache: " + op, cfg["docker"] + ["exec", "onec-server", "/usr/local/bin/manage-web.sh", op])
     if a in ("web_publish", "web_delete"):
         name = need(body, "name", NAME_RE)
-        publication_name = need(body, "publication_name", re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$"), 63)
+        # Имя публикации берём из серверного хранилища, а не доверяем
+        # значению из HTML: так устаревшая вкладка не опубликует базу под её
+        # исходным именем после сохранения пользовательского адреса.
+        saved_names = load_base_publication_names()
+        publication_name = str(saved_names.get(name) or name).strip()
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}", publication_name):
+            raise ValueError("сохранено некорректное имя веб-публикации для базы %s" % name)
         op = "publish" if a == "web_publish" else "delete"
         title = ("Публикация веб-клиента базы " if op == "publish" else "Удаление веб-публикации базы ") + name
         return run_job(title, cfg["docker"] + ["exec", "onec-server", "/usr/local/bin/manage-web.sh", op, name, publication_name])
