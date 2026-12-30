@@ -2239,8 +2239,6 @@ class H(BaseHTTPRequestHandler):
         if not self._auth(q):
             return self._send(401, {"error": "требуется авторизация"})
         try:
-                html = open(os.path.join(HERE, "index.html"), "rb").read()
-                return self._send(200, html, "text/html; charset=utf-8")
             if u.path == "/api/base_descriptions":
                 return self._send(200, {"items": load_base_descriptions()})
             if u.path == "/api/base_credentials":
@@ -2605,7 +2603,6 @@ def main():
     ap.add_argument("--server-dir", default=os.path.join(HERE, "..", "1c-server"))
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--host", default=None, help="адрес прослушивания (по умолчанию LAN IPv4 сервера; 127.0.0.1 — только локально)")
-    ap.add_argument("--token", default=None, help="фиксированный токен (по умолчанию случайный)")
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
     lan_ip = server_lan_ip()
