@@ -53,6 +53,8 @@ class H(BaseHTTPRequestHandler):
         try:
             if u.path == "/api/base_descriptions":
                 return self._send(200, {"items": load_base_descriptions()})
+            if u.path == "/api/base_publications":
+                return self._send(200, {"items": load_base_publication_names()})
             if u.path == "/api/base_credentials":
                 name = str(q.get("name", [""])[0] or "").strip()
                 if not NAME_RE.fullmatch(name):
@@ -119,6 +121,11 @@ class H(BaseHTTPRequestHandler):
                     return self._send(400, {"error": "некорректный запрос описания базы"})
                 payload = json.loads(self.rfile.read(n).decode("utf-8"))
                 return self._send(200, save_base_description(payload.get("name"), payload.get("description", "")))
+            if u.path == "/api/base_publications":
+                if n <= 0 or n > 4096:
+                    return self._send(400, {"error": "некорректный запрос имени веб-публикации"})
+                payload = json.loads(self.rfile.read(n).decode("utf-8"))
+                return self._send(200, save_base_publication_name(payload.get("name"), payload.get("publication_name", "")))
             if u.path == "/api/base_credentials":
                 if n <= 0 or n > 8192:
                     return self._send(400, {"error": "некорректный запрос учётных данных базы"})
