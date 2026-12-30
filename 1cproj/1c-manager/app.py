@@ -2224,7 +2224,7 @@ class H(BaseHTTPRequestHandler):
     def _auth(self, q):
         if not self._valid_host():
             return False
-        tok = self.headers.get("X-Token") or q.get("token", [""])[0]
+        tok = self.headers.get("X-Token")
         return valid_auth_token(tok)
 
     def do_GET(self):
