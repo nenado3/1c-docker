@@ -71,7 +71,8 @@
 Код веб-менеджера постепенно разделён на пакет `manager`:
 
 - `manager/core.py` — конфигурация приложения и предметные операции, которые будут выделяться по доменам поэтапно.
-- `manager/api/handler.py` — HTTP-обработчик запросов; адреса API и формат ответов сохранены.
+- `manager/api/handler.py` — HTTP-обработчик запросов.
+- `manager/api/routes.py` — GET-маршруты API; адреса и формат ответов сохранены.
 - `manager/data/auth.py` — пароль администратора и сессии; `auth.json` остаётся в корне `1c-manager`.
 - `manager/services/docker.py` — вызовы Docker CLI.
 - `manager/utils/validation.py` — общие проверки имён, UUID и лимитов памяти.
