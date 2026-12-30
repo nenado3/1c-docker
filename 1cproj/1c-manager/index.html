@@ -1158,6 +1158,28 @@ let TOKEN = sessionStorage.getItem('oneCManagerToken') || '';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtSize = n => n > 1048576 ? (n/1048576).toFixed(1)+' МБ' : n > 1024 ? (n/1024).toFixed(1)+' КБ' : n+' Б';
+function formatMemoryValue(value) {
+  const raw = String(value == null ? '' : value).trim();
+  if (!raw || raw === '—') return '—';
+  const match = raw.match(/^([0-9]+(?:[.,][0-9]+)?)\s*(B|bytes?|K|KB|KiB|M|MB|MiB|G|GB|GiB|T|TB|TiB)?$/i);
+  if (!match) return raw;
+  const amount = Number(match[1].replace(',', '.'));
+  const unit = (match[2] || 'B').toLowerCase();
+  const power = ({b:0,byte:0,bytes:0,k:1,kb:1,kib:1,m:2,mb:2,mib:2,g:3,gb:3,gib:3,t:4,tb:4,tib:4})[unit];
+  if (!Number.isFinite(amount) || power == null) return raw;
+  const bytes = amount * Math.pow(1024, power);
+  if (bytes >= 1024 ** 3) return (bytes / (1024 ** 3)).toFixed(2).replace(/\.00$/, '') + ' GB';
+  if (bytes >= 1024 ** 2) return (bytes / (1024 ** 2)).toFixed(2).replace(/\.00$/, '') + ' MB';
+  if (bytes >= 1024) return (bytes / 1024).toFixed(2).replace(/\.00$/, '') + ' KB';
+  return Math.round(bytes) + ' B';
+}
+function formatMemoryUsage(value) {
+  return String(value || '').split('/').map(part => formatMemoryValue(part)).join(' / ');
+}
+function formatMemoryLimit(value) {
+  const raw = String(value == null ? '0' : value).trim();
+  return (!raw || raw === '0') ? 'без лимита' : formatMemoryValue(raw);
+}
 const fmtDate = t => new Date(t*1000).toLocaleString('ru-RU');
 let state = {docker:false}, curTab = 'containers', logsFor = null, dtLaunchMode = 'base';
 const consoleJobs = new Map();
@@ -1438,7 +1460,7 @@ async function loadContainerMetrics() {
   summary.innerHTML = items.length ? items.map(item =>
     '<span class="badge">' + esc(item.name) + ': CPU ' +
     (Number.isFinite(item.cpu) ? item.cpu.toFixed(1) + '%' : '—') + ' · RAM ' +
-    esc(item.memory || '—') + (Number.isFinite(item.memory_percent) ? ' (' + item.memory_percent.toFixed(1) + '%)' : '') +
+    esc(formatMemoryUsage(item.memory || '—')) + (Number.isFinite(item.memory_percent) ? ' (' + item.memory_percent.toFixed(1) + '%)' : '') +
     '</span>').join('') : '<span class="mut">Запущенных контейнеров для сбора статистики нет.</span>';
 
   if (containerChartMode === 'live') {
@@ -1851,9 +1873,8 @@ async function loadMemory() {
   const r = await api('/api/memory');
   if (r.error) { $('memNow').textContent = 'Память: ' + r.error; return; }
   $('memLimit').value = r.limit || '0';
-  const lim = (!r.limit || r.limit === '0') ? 'без лимита' : r.limit;
-  $('memNow').textContent = 'Лимит: ' + lim +
-    (r.usage ? ' · используется: ' + r.usage + (r.percent ? ' (' + r.percent + ')' : '') : '');
+  $('memNow').textContent = 'Лимит: ' + formatMemoryLimit(r.limit) +
+    (r.usage ? ' · используется: ' + formatMemoryUsage(r.usage) + (r.percent ? ' (' + r.percent + ')' : '') : '');
 }
 
 async function loadBuild() {
@@ -1884,8 +1905,8 @@ async function loadBuildInfo() {
   }).join('');
   target.innerHTML = '<div class="settings-card" style="padding:14px"><b>Параметры проекта</b>' +
     '<div class="mut" style="margin-top:8px">Версия 1С в .env: ' + esc(r.configured_version || 'не задана') + '</div>' +
-    '<div class="mut">Лимит памяти 1С: ' + esc(r.server_memory_limit || '0') + '</div>' +
-    '<div class="mut">Лимит памяти PostgreSQL: ' + esc(r.postgres_memory_limit || '0') + '</div></div>' + cards;
+    '<div class="mut">Лимит памяти 1С: ' + esc(formatMemoryLimit(r.server_memory_limit)) + '</div>' +
+    '<div class="mut">Лимит памяти PostgreSQL: ' + esc(formatMemoryLimit(r.postgres_memory_limit)) + '</div></div>' + cards;
   status.textContent = 'Информация о локальных образах. Дата — время создания образа, а не последнего запуска контейнера.';
 }
 
