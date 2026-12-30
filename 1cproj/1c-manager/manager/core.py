@@ -1851,6 +1851,7 @@ def main():
     cfg.update(server_dir=os.path.abspath(a.server_dir),
                token="", docker=detect_docker(),
                bind_host=bind_host, allowed_hosts=allowed_hosts)
+    configure_docker(cfg)
     load_backup_schedule()
     load_update_schedule()
     migrate_legacy_backups()
@@ -1858,7 +1859,6 @@ def main():
     threading.Thread(target=automatic_update_loop, daemon=True, name="automatic-updates").start()
     threading.Thread(target=hourly_container_history_loop, daemon=True, name="container-history").start()
     from manager.api.handler import H
-    configure_docker(cfg)
     try:
         srv = ThreadingHTTPServer((bind_host, a.port), H)
     except OSError as e:
