@@ -50,8 +50,26 @@ case "$ACTION" in
       echo "Веб-клиент опубликован: http://<IP-сервера>/$PUBLICATION_NAME"
     else
       echo "Удаление публикации '$PUBLICATION_NAME' базы '$NAME'..."
-      "$WEBINST" -delete -apache24 -wsdir "$PUBLICATION_NAME" -confpath "$APACHE_CONF"
-      rm -rf -- "$WEB_ROOT/$PUBLICATION_NAME"
+      # В некоторых случаях каталог публикации остаётся, а webinst уже не находит
+      # запись в Apache-конфигурации (например, после ручного изменения конфигурации).
+      # В таком случае удаляем только каталог именно этой публикации и не прерываем снятие.
+      DELETE_OUTPUT=""
+      if ! DELETE_OUTPUT=$("$WEBINST" -delete -apache24 -wsdir "$PUBLICATION_NAME" -confpath "$APACHE_CONF" 2>&1); then
+        if grep -Fqi "Публикация не найдена" <<<"$DELETE_OUTPUT"; then
+          if [[ -d "$WEB_ROOT/$PUBLICATION_NAME" ]]; then
+            echo "Запись публикации в Apache не найдена; удаляю оставшийся каталог '$PUBLICATION_NAME'."
+          else
+            echo "Запись и каталог публикации '$PUBLICATION_NAME' уже отсутствуют."
+          fi
+        else
+          echo "$DELETE_OUTPUT" >&2
+          fail "не удалось снять веб-публикацию '$PUBLICATION_NAME'"
+        fi
+      fi
+      [[ -n "$DELETE_OUTPUT" ]] && echo "$DELETE_OUTPUT"
+      if [[ -d "$WEB_ROOT/$PUBLICATION_NAME" ]]; then
+        rm -rf -- "$WEB_ROOT/$PUBLICATION_NAME"
+      fi
       apache2ctl configtest
       apache_reload
       echo "Публикация '$PUBLICATION_NAME' удалена."
