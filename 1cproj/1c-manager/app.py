@@ -722,8 +722,16 @@ def do_action(body):
         uploaded_file = os.path.join(backup_base_dir(ib, "dt"), filename)
         if not os.path.isfile(uploaded_file) or os.path.getsize(uploaded_file) <= 0:
             raise ValueError("Загруженный .dt не найден или пуст: %s" % uploaded_file)
+        license_filename = str(body.get("license_filename") or "").strip()
+        if license_filename:
+            if not re.fullmatch(r"[A-Za-z0-9_.-]{1,176}\.lic", license_filename, re.I):
+                raise ValueError("недопустимое имя файла лицензии")
+            license_path = os.path.join(data_dir("licenses"), license_filename)
+            if not os.path.isfile(license_path) or os.path.getsize(license_path) <= 0:
+                raise ValueError("файл лицензии не найден или пуст: %s" % license_path)
         return script_job("Запуск сервера и создание базы %s из .dt" % ib, "server",
-                          "start-with-dt.sh", ib, filename, uploaded_file, db_name, db_user, db_pwd)
+                          "start-with-dt.sh", ib, filename, uploaded_file, db_name, db_user, db_pwd,
+                          license_filename)
     if a == "backup_dt":
         ib = need(body, "ib", NAME_RE)
         # Защита на стороне сервера: выгрузка запрещена, пока в базе есть сеансы.
@@ -760,6 +768,15 @@ def do_action(body):
         filename = need(body, "filename", re.compile(r"^[A-Za-z0-9_.-]{1,180}\.(dt|cf)$", re.I), 190)
         kind = filename.rsplit(".", 1)[1].lower()
         new_base = bool(body.get("new_base"))
+        license_filename = str(body.get("license_filename") or "").strip()
+        if license_filename:
+            if not new_base or kind != "dt":
+                raise ValueError("автоматическое добавление лицензии доступно только при создании новой ИБ из .dt")
+            if not re.fullmatch(r"[A-Za-z0-9_.-]{1,176}\.lic", license_filename, re.I):
+                raise ValueError("недопустимое имя файла лицензии")
+            license_path = os.path.join(data_dir("licenses"), license_filename)
+            if not os.path.isfile(license_path) or os.path.getsize(license_path) <= 0:
+                raise ValueError("файл лицензии не найден или пуст: %s" % license_path)
         # Новая ИБ создаётся без пользователей 1С: авторизация 1С при создании не нужна.
         user, pwd = ("", "") if new_base else effective_base_credentials(ib, body.get("user", ""), body.get("pwd", ""))
         # реквизиты PostgreSQL можно задать в панели; пустые — берутся из .env
@@ -801,7 +818,8 @@ def do_action(body):
             if active:
                 raise ValueError("обновление заблокировано: в базе %s остаётся активных сеансов: %d" % (ib, len(active)))
         # Девятый аргумент включает строгий режим: только новая ИБ и новая БД PostgreSQL.
-        args = [ib, filename, kind, user, pwd, db_user, db_pwd, uploaded_file, "new" if new_base else "", db_name if new_base else ""]
+        args = [ib, filename, kind, user, pwd, db_user, db_pwd, uploaded_file,
+                "new" if new_base else "", db_name if new_base else "", license_filename]
         title = "Создание базы %s из .dt" % ib if new_base else "Импорт .%s в базу %s" % (kind, ib)
         return script_job(title, "server", "import.sh", *args)
     if a == "backup_pg":
