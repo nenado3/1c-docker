@@ -2006,7 +2006,16 @@ async function loadSettings() {
       const hint = item.secret ? (item.configured ? 'Пароль задан · пустое поле — оставить без изменений' : 'Пароль ещё не задан') : '';
       const label = key === 'SERVER_MEMORY_LIMIT' ? 'Лимит оперативной памяти сервера 1С' :
                     key === 'POSTGRES_MEMORY_LIMIT' ? 'Лимит оперативной памяти PostgreSQL' : item.label;
-      if (section === 'server' && key === 'BACKUP_DIR') {
+      if (section === 'server' && (key === 'SERVER_MEMORY_LIMIT' || key === 'POSTGRES_MEMORY_LIMIT')) {
+        const memoryPrefix = key === 'SERVER_MEMORY_LIMIT' ? 'settingsServerMem' : 'settingsPostgresMem';
+        const memoryMatch = String(item.value || '0').trim().toLowerCase().match(/^([0-9]{1,6})([kmg])?$/);
+        const memoryAmount = memoryMatch ? memoryMatch[1] : '0';
+        const memoryUnit = memoryMatch ? (memoryMatch[2] || 'g') : 'g';
+        out += '<div class="settings-field"><label for="' + memoryPrefix + 'Value">' + esc(label) + '<code>' + esc(key) + '</code></label>' +
+          '<div class="memory-input-group"><input id="' + memoryPrefix + 'Value" type="number" min="0" max="999999" step="1" inputmode="numeric" value="' + memoryAmount + '" aria-label="Числовое значение лимита памяти">' +
+          '<select id="' + memoryPrefix + 'Unit" aria-label="Единица измерения"><option value="g"' + (memoryUnit === 'g' ? ' selected' : '') + '>GB</option><option value="m"' + (memoryUnit === 'm' ? ' selected' : '') + '>MB</option><option value="k"' + (memoryUnit === 'k' ? ' selected' : '') + '>KB</option></select></div>' +
+          '<p class="settings-field-hint">0 — без ограничения</p></div>';
+      } else if (section === 'server' && key === 'BACKUP_DIR') {
         out += '<div class="settings-field"><label for="env_server_BACKUP_DIR">' + esc(label) + '<code>' + esc(key) + '</code></label>' +
           '<div class="backup-picker-row"><input id="env_server_BACKUP_DIR" data-env-section="server" data-env-key="BACKUP_DIR" type="text" value="' + esc(item.value || '') + '" placeholder="/home/user/backups">' +
           '<button class="b sec" type="button" id="chooseBackupDir">Выбрать папку…</button></div>' +
@@ -2248,6 +2257,19 @@ $('backupPickerCancel').onclick = () => $('dlgBackupPicker').close();
 async function saveSettings() {
   const payload = {server:{}};
   document.querySelectorAll('#settingsFields [data-env-key]').forEach(el => { payload[el.dataset.envSection][el.dataset.envKey] = el.value; });
+  for (const [key, prefix] of [['SERVER_MEMORY_LIMIT','settingsServerMem'],['POSTGRES_MEMORY_LIMIT','settingsPostgresMem']]) {
+    const amount = String($(prefix + 'Value').value || '').trim();
+    if (!/^[0-9]{1,6}$/.test(amount)) {
+      $('settingsStatus').textContent = 'Ошибка: лимит памяти должен быть целым числом от 0 до 999999.';
+      return;
+    }
+    const unit = $(prefix + 'Unit').value;
+    if (!['g','m','k'].includes(unit)) {
+      $('settingsStatus').textContent = 'Ошибка: выберите GB, MB или KB.';
+      return;
+    }
+    payload.server[key] = Number(amount) === 0 ? '0' : amount + unit;
+  }
   $('saveSettings').disabled = true;
   $('settingsStatus').textContent = 'Сохраняю настройки…';
   const r = await api('/api/settings', payload);
