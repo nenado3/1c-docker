@@ -2532,11 +2532,14 @@ $('activateServerLicense').onclick = async () => {
 async function runLicenseJob(body) {
   const started = await api('/api/action', body);
   if (started.error) throw new Error(started.error);
+  if (!started.job) throw new Error('Сервер не вернул идентификатор задачи создания базы.');
   await followJob(started.job, body, true);
   const job = consoleJobs.get(started.job);
-  if (job && job.status === 'error') throw new Error('Операция завершилась с ошибкой. Подробности см. в окне процесса.');
+  if (!job || job.status !== 'done' || Number(job.rc) !== 0) {
+    throw new Error('Создание базы или активация лицензии завершились ошибкой. Подробности см. во вкладке процесса в консоли.');
+  }
 }
-async function uploadAndActivateLicense(file, statusId) {
+async function uploadLicenseFile(file, statusId) {
   if (!file) throw new Error('Выберите файл лицензии .lic.');
   if (!/\.lic$/i.test(file.name) || file.size <= 0 || file.size > 50 * 1024 * 1024) {
     throw new Error('Выберите непустой файл .lic размером не более 50 МБ.');
@@ -2560,10 +2563,8 @@ async function uploadAndActivateLicense(file, statusId) {
     xhr.onerror = () => reject(new Error('Сетевая ошибка при загрузке лицензии'));
     xhr.send(file);
   });
-  status.textContent = 'Лицензия загружена. Перезапускаю сервер 1С для её применения…';
-  await runLicenseJob({action:'license_server_activate', filename:uploaded.filename});
-  status.textContent = 'База создана, лицензия ' + uploaded.filename + ' добавлена и применена. Сервер 1С перезапущен.';
-  await loadFiles();
+  status.textContent = 'Файл лицензии загружен. Он будет активирован после полного завершения создания базы.';
+  return uploaded.filename;
 }
 
 async function loadAutoLicenseBases() {
@@ -2876,17 +2877,19 @@ $('dtOk').onclick = async () => {
   $('uploadStatus').textContent = 'Загружаю архив ' + file.name + ' (' + fmtSize(file.size) + ')…';
   try {
     const result = await uploadFileWithProgress(file, 'upload', ib);
+    let licenseFilename = '';
+    if (addLicense) licenseFilename = await uploadLicenseFile(licenseFile, 'uploadStatus');
     $('uploadStatus').textContent = 'Архив загружен. ' + (dtLaunchMode === 'startup' ? 'Запускаю сервер и восстанавливаю базу ' : 'Создаю базу ') + ib + '…';
     if (dtLaunchMode === 'startup') {
       const body = {action:'start_server_with_dt', ib, filename:result.filename,
-                    db_name:dbName, db_user:dbUser, db_pwd:dbPwd};
+                    db_name:dbName, db_user:dbUser, db_pwd:dbPwd, license_filename:licenseFilename};
       if (addLicense) await runLicenseJob(body); else await runAction(body);
     } else {
       const body = {action:'import_file', ib, filename:result.filename, new_base:true,
-                    user:'', pwd:'', db_name:dbName, db_user:dbUser, db_pwd:dbPwd};
+                    user:'', pwd:'', db_name:dbName, db_user:dbUser, db_pwd:dbPwd,
+                    license_filename:licenseFilename};
       if (addLicense) await runLicenseJob(body); else await runAction(body);
     }
-    if (addLicense) await uploadAndActivateLicense(licenseFile, 'uploadStatus');
     $('dtFile').value = '';
     $('dtLicenseFile').value = '';
     $('dtAddLicense').checked = false;
@@ -3022,12 +3025,12 @@ $('uploadImport').onclick = async () => {
     const result = file ? await uploadFileWithProgress(file, 'import', ib) : remoteFile;
     $('importStatus').textContent = 'Файл готов: ' + (result.path || result.filename) + '. Запускаю импорт в базу ' + ib + '…';
     await saveImportDescription(ib);
+    const licenseFilename = addLicense ? await uploadLicenseFile(licenseFile, 'importStatus') : '';
     const importBody = {action:'import_file', ib, filename:result.filename, new_base:newBase,
                         db_name:newBase ? dbName : '',
                         user:$('importUser').value, pwd:$('importPwd').value,
-                        db_user:dbUser, db_pwd:dbPwd};
+                        db_user:dbUser, db_pwd:dbPwd, license_filename:licenseFilename};
     if (addLicense) await runLicenseJob(importBody); else await runAction(importBody);
-    if (addLicense) await uploadAndActivateLicense(licenseFile, 'importStatus');
     $('importFile').value = '';
     $('importLicenseFile').value = '';
     $('importAddLicense').checked = false;
