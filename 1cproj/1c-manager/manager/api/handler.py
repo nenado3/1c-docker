@@ -1,5 +1,6 @@
 """HTTP-обработчик. Предметные функции импортируются из manager.core."""
 from manager.core import *
+from manager.api.routes import api_get
 
 class H(BaseHTTPRequestHandler):
     server_version = "1CManager"
