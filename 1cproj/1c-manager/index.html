@@ -553,7 +553,7 @@ input[type="checkbox"],input[type="radio"]{
     <h2>Память сервера 1С</h2>
     <div class="row">
       <span id="memNow" class="mut">…</span>
-      <input id="memLimit" placeholder="например 8g; 0 — без лимита" style="min-width:220px">
+      <input id="memLimit" placeholder="например 8 GB, 512 MB, 1024 KB или 0" style="min-width:220px">
       <button class="b" id="memApply">Применить</button>
     </div>
     <p class="mut">Лимит хранится в <span class="mono">1c-server/.env</span> (SERVER_MEMORY_LIMIT) и применяется пересозданием контейнера onec-server: сервер 1С перезапустится, активные сеансы завершатся. 0 — без лимита (по умолчанию).</p>
@@ -1144,8 +1144,8 @@ input[type="checkbox"],input[type="radio"]{
     <div class="build-memory-card" style="margin-bottom:18px"><div class="build-memory-icon">↗</div><label for="buildOnecVersion">Версия платформы 1С</label><input id="buildOnecVersion" placeholder="например 8.5.1.1522" inputmode="decimal"><small>Версия должна соответствовать установщикам в папке server/dist</small></div>
     <h4 class="build-memory-title">Распределение оперативной памяти</h4>
     <div class="build-memory-grid">
-      <div class="build-memory-card"><div class="build-memory-icon">▦</div><label for="buildMem">Сервер 1С</label><input id="buildMem" placeholder="например 8g"><small>SERVER_MEMORY_LIMIT · 0 — без лимита</small></div>
-      <div class="build-memory-card"><div class="build-memory-icon">▤</div><label for="buildPgMem">PostgreSQL</label><input id="buildPgMem" placeholder="например 4g"><small>POSTGRES_MEMORY_LIMIT · 0 — без лимита</small></div>
+      <div class="build-memory-card"><div class="build-memory-icon">▦</div><label for="buildMem">Сервер 1С</label><input id="buildMem" placeholder="например 8 GB, 512 MB или 1024 KB"><small>Единицы: GB / MB / KB · 0 — без лимита</small></div>
+      <div class="build-memory-card"><div class="build-memory-icon">▤</div><label for="buildPgMem">PostgreSQL</label><input id="buildPgMem" placeholder="например 4 GB, 512 MB или 1024 KB"><small>Единицы: GB / MB / KB · 0 — без лимита</small></div>
     </div>
     <div class="build-note">Это верхние лимиты Docker, а не заранее зарезервированная память. Фактическое потребление зависит от нагрузки. </div>
     <div class="build-actions"><button class="b sec" id="buildCancel">Отмена</button><button class="b" id="buildOk">Собрать образы</button></div>
@@ -1179,6 +1179,20 @@ function formatMemoryUsage(value) {
 function formatMemoryLimit(value) {
   const raw = String(value == null ? '0' : value).trim();
   return (!raw || raw === '0') ? 'без лимита' : formatMemoryValue(raw);
+}
+function memoryInputValue(value) {
+  const raw = String(value == null ? '0' : value).trim();
+  return (!raw || raw === '0') ? '0' : formatMemoryValue(raw);
+}
+function parseMemoryInput(value) {
+  const raw = String(value == null ? '' : value).trim().replace(/\\s+/g, '').replace(',', '.').toLowerCase();
+  if (raw === '0') return '0';
+  const match = raw.match(/^([0-9]{1,6})(b|bytes?|k|kb|kib|m|mb|mib|g|gb|gib)?$/);
+  if (!match) return null;
+  const amount = match[1];
+  const unit = match[2] || 'g';
+  const suffix = ({b:'b',byte:'b',bytes:'b',k:'k',kb:'k',kib:'k',m:'m',mb:'m',mib:'m',g:'g',gb:'g',gib:'g'})[unit];
+  return amount + suffix;
 }
 const fmtDate = t => new Date(t*1000).toLocaleString('ru-RU');
 let state = {docker:false}, curTab = 'containers', logsFor = null, dtLaunchMode = 'base';
@@ -1872,7 +1886,7 @@ $('fBackups').addEventListener('click', event => {
 async function loadMemory() {
   const r = await api('/api/memory');
   if (r.error) { $('memNow').textContent = 'Память: ' + r.error; return; }
-  $('memLimit').value = r.limit || '0';
+  $('memLimit').value = memoryInputValue(r.limit);
   $('memNow').textContent = 'Лимит: ' + formatMemoryLimit(r.limit) +
     (r.usage ? ' · используется: ' + formatMemoryUsage(r.usage) + (r.percent ? ' (' + r.percent + ')' : '') : '');
 }
@@ -1881,8 +1895,8 @@ async function loadBuild() {
   const [r, settings] = await Promise.all([api('/api/memory'), api('/api/settings')]);
   loadBuildInfo();
   if (!r.error) {
-    $('buildMem').value = r.limit || '0';
-    $('buildPgMem').value = r.postgres_limit || '0';
+    $('buildMem').value = memoryInputValue(r.limit);
+    $('buildPgMem').value = memoryInputValue(r.postgres_limit);
   }
   if (!settings.error) $('buildOnecVersion').value = settings.server?.ONEC_VERSION?.value || '8.5.1.1522';
 }
@@ -2374,8 +2388,8 @@ document.addEventListener('click', async e => {
     return;
   }
   if (t.id === 'memApply') {
-    const v = $('memLimit').value.trim().toLowerCase();
-    if (!/^(0|[0-9]{1,6}[bkmg]?)$/.test(v)) { conLine('ОШИБКА: лимит — 0 или число с суффиксом, например 8g, 512m'); return; }
+    const v = parseMemoryInput($('memLimit').value);
+    if (v === null) { conLine('ОШИБКА: укажите 0 или целое число с единицей GB, MB, KB, например 8 GB или 512 MB.'); return; }
     if (!confirm('Применить лимит памяти: ' + (v === '0' ? 'без лимита' : v) +
         '?\n\nКонтейнер onec-server будет пересоздан: сервер 1С перезапустится, активные сеансы завершатся.')) return;
     return runAction({action: 'set_memory', limit: v});
@@ -2916,14 +2930,16 @@ $('buildOk').onclick = async () => {
   const pgMem = $('buildPgMem').value.trim();
   const version = $('buildOnecVersion').value.trim();
   if (!/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/.test(version)) { conLine('ОШИБКА: укажите версию 1С в формате 8.5.1.1522.'); return; }
-  const validMem = /^(0|[0-9]{1,6}[bkmg]?)$/i;
-  for (const [label, value] of [['Сервер 1С',mem],['PostgreSQL',pgMem]]) {
-    if (!validMem.test(value)) { conLine('ОШИБКА: для «' + label + '» укажите 0 или число с единицей, например 8g или 512m.'); return; }
+  const normalizedMem = parseMemoryInput(mem);
+  const normalizedPgMem = parseMemoryInput(pgMem);
+  if (normalizedMem === null || normalizedPgMem === null) {
+    conLine('ОШИБКА: для лимитов укажите 0 или целое число с единицей GB, MB, KB, например 8 GB или 512 MB.');
+    return;
   }
   $('dlgBuild').close();
   try { await uploadSelectedDist(); }
   catch (e) { conLine('ОШИБКА загрузки установщиков: ' + e.message); return; }
-  runAction({action: 'build', project: 'server', memory: mem, postgres_memory: pgMem, onec_version: version});
+  runAction({action: 'build', project: 'server', memory: normalizedMem, postgres_memory: normalizedPgMem, onec_version: version});
 };
 function uploadFileWithProgress(file, prefix = 'upload', ib = '') {
   return new Promise((resolve, reject) => {
