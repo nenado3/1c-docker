@@ -1649,12 +1649,14 @@ async function loadBases() {
   window.baseSettingsMarkup = {};
   $('bBody').innerHTML = items.length ? items.map(i => {
     const publicationName = savedPublicationNames[i.name] || i.name;
-    const isPublished = published.has(String(publicationName).toLowerCase());
-    const check = webChecks[publicationName] || {};
+    // Поддерживаем публикации, созданные до появления пользовательского имени.
+    const activePublicationName = published.has(String(publicationName).toLowerCase()) ? publicationName : i.name;
+    const isPublished = published.has(String(publicationName).toLowerCase()) || published.has(String(i.name).toLowerCase());
+    const check = webChecks[activePublicationName] || {};
     const webAction = web.error
       ? '<button class="b sec" disabled>Статус публикации неизвестен</button>'
       : (isPublished
-        ? '<button class="b sec" data-webdel="' + esc(i.name) + '" data-publication-name="' + esc(publicationName) + '">Снять публикацию</button>'
+        ? '<button class="b sec" data-webdel="' + esc(i.name) + '" data-publication-name="' + esc(activePublicationName) + '">Снять публикацию</button>'
         : '<button class="b" data-webpub="' + esc(i.name) + '" data-publication-name="' + esc(publicationName) + '">Опубликовать в браузере</button>');
     const webBadge = web.error ? '<span class="badge warn">Статус неизвестен</span>' :
       (!isPublished ? '<span class="badge">Не опубликована</span>' :
@@ -1663,7 +1665,7 @@ async function loadBases() {
           : '<span class="badge ok">Веб доступен</span>') :
           '<span class="badge bad" title="' + esc(check.error || (check.http_code ? 'HTTP ' + check.http_code : 'Нет ответа')) + '">Веб недоступен' +
           (check.http_code ? ' (HTTP ' + esc(check.http_code) + ')' : '') + '</span>'));
-    const publicationUrl = isPublished ? buildWebPublicationUrl(publicationName) : '';
+    const publicationUrl = isPublished ? buildWebPublicationUrl(activePublicationName) : '';
     const openWeb = isPublished
       ? '<button type="button" class="b green" data-open-web="' + esc(publicationUrl) +
         '" title="Открыть публикацию по HTTP: ' + esc(publicationUrl) + '">Открыть веб</button>'
