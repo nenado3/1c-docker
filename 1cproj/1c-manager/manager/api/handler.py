@@ -39,10 +39,10 @@ class H(BaseHTTPRequestHandler):
         if not self._valid_host():
             return self._send(403, {"error": "доступ запрещён"})
         if u.path == "/login":
-            html = open(os.path.join(HERE, "login.html"), "rb").read()
+            html = open(os.path.join(HERE, "pages", "login.html"), "rb").read()
             return self._send(200, html, "text/html; charset=utf-8")
         if u.path == "/":
-            html = open(os.path.join(HERE, "index.html"), "rb").read()
+            html = open(os.path.join(HERE, "pages", "index.html"), "rb").read()
             return self._send(200, html, "text/html; charset=utf-8")
         if u.path == "/api/auth/status":
             return self._send(200, auth_status())
