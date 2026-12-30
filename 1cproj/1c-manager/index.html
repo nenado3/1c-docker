@@ -308,8 +308,15 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 #console-resize:hover:after{background:var(--acc);opacity:1}
 #console .bar{display:flex;gap:10px;align-items:center;padding:6px 14px;font-size:13px;border-bottom:1px solid #1f2937;flex:none}
 #jobTabs{display:flex;gap:6px;align-items:center;padding:5px 10px;overflow-x:auto;flex:none;border-bottom:1px solid #26354c;scrollbar-width:thin}
-.job-tab{flex:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid #40516b;border-radius:7px;background:#1b2b43;color:#cbd6e6;padding:5px 10px;font-size:11px;cursor:pointer}
-.job-tab.active{background:#31568a;border-color:#6d9ce5;color:#fff}
+.job-tab-item{display:flex;align-items:center;flex:none;max-width:260px;border:1px solid #40516b;border-radius:7px;background:#1b2b43;cursor:grab}
+.job-tab-item:active{cursor:grabbing}
+.job-tab-item.dragging{opacity:.4}
+.job-tab{min-width:0;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;border-radius:7px 0 0 7px;background:transparent;color:#cbd6e6;padding:5px 9px;font-size:11px;cursor:pointer;text-align:left}
+.job-tab.active{background:#31568a;color:#fff}
+.job-tab-close{flex:none;border:0;border-left:1px solid #40516b;border-radius:0 6px 6px 0;background:transparent;color:#aebbd0;padding:4px 7px;font-size:14px;line-height:1;cursor:pointer}
+.job-tab-close:hover{background:#8b303d;color:#fff}
+.job-tab-item.active{border-color:#6d9ce5}
+.job-tab-item.drag-over{outline:2px dashed #6d9ce5;outline-offset:1px}
 .job-tab.running:before{content:"●";color:#f2bd59;margin-right:6px}
 .job-tab.done:before{content:"●";color:#52d39a;margin-right:6px}
 .job-tab.error:before{content:"●";color:#ff7883;margin-right:6px}
@@ -1126,6 +1133,7 @@ const fmtSize = n => n > 1048576 ? (n/1048576).toFixed(1)+' МБ' : n > 1024 ? (
 const fmtDate = t => new Date(t*1000).toLocaleString('ru-RU');
 let state = {docker:false}, curTab = 'containers', logsFor = null, dtLaunchMode = 'base';
 const consoleJobs = new Map();
+let consoleJobOrder = [];
 let activeConsoleJobId = null;
 let consoleSystemLines = [];
 
@@ -1170,18 +1178,81 @@ function setupConsoleResize() {
 function renderConsoleJobs() {
   const tabs = $('jobTabs');
   tabs.innerHTML = '';
-  const ordered = Array.from(consoleJobs.values()).sort((a,b) => a.created - b.created);
-  ordered.forEach(job => {
+  consoleJobOrder = consoleJobOrder.filter(id => consoleJobs.has(id));
+  consoleJobOrder.forEach(id => {
+    const job = consoleJobs.get(id);
+    if (!job) return;
+    const item = document.createElement('div');
+    item.className = 'job-tab-item' + (job.id === activeConsoleJobId ? ' active' : '');
+    item.draggable = true;
+    item.dataset.jobId = job.id;
+    item.title = 'Перетащите, чтобы изменить порядок';
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'job-tab ' + job.status + (job.id === activeConsoleJobId ? ' active' : '');
+    button.className = 'job-tab ' + job.status;
     button.textContent = job.title;
     button.title = job.title + (job.status === 'running' ? ' — выполняется' : job.status === 'done' ? ' — готово' : ' — ошибка');
     button.setAttribute('role','tab');
     button.setAttribute('aria-selected', job.id === activeConsoleJobId ? 'true' : 'false');
     button.onclick = () => showConsoleJob(job.id);
-    tabs.appendChild(button);
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'job-tab-close';
+    close.textContent = '×';
+    close.title = 'Скрыть вкладку. Запущенная задача продолжит выполняться.';
+    close.setAttribute('aria-label', 'Закрыть вкладку ' + job.title);
+    close.onclick = event => { event.stopPropagation(); closeConsoleJobTab(job.id); };
+    item.addEventListener('dragstart', event => {
+      item.classList.add('dragging');
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', job.id);
+    });
+    item.addEventListener('dragend', () => {
+      item.classList.remove('dragging');
+      tabs.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+    });
+    item.addEventListener('dragover', event => {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      item.classList.add('drag-over');
+    });
+    item.addEventListener('dragleave', event => {
+      if (!item.contains(event.relatedTarget)) item.classList.remove('drag-over');
+    });
+    item.addEventListener('drop', event => {
+      event.preventDefault();
+      item.classList.remove('drag-over');
+      const draggedId = event.dataTransfer.getData('text/plain');
+      if (!draggedId || draggedId === job.id) return;
+      const from = consoleJobOrder.indexOf(draggedId);
+      const to = consoleJobOrder.indexOf(job.id);
+      if (from < 0 || to < 0) return;
+      consoleJobOrder.splice(from, 1);
+      consoleJobOrder.splice(to, 0, draggedId);
+      renderConsoleJobs();
+    });
+    item.append(button, close);
+    tabs.appendChild(item);
   });
+}
+function closeConsoleJobTab(id) {
+  const index = consoleJobOrder.indexOf(id);
+  if (index < 0) return;
+  const wasActive = activeConsoleJobId === id;
+  consoleJobOrder.splice(index, 1);
+  if (wasActive) {
+    const nextId = consoleJobOrder[Math.min(index, consoleJobOrder.length - 1)];
+    activeConsoleJobId = nextId || null;
+    if (nextId) showConsoleJob(nextId);
+    else {
+      $('jobTitle').textContent = 'Консоль';
+      $('jobState').textContent = '';
+      $('jobState').className = 'badge';
+      $('conOut').textContent = consoleSystemLines.join('\\n') + (consoleSystemLines.length ? '\\n' : '');
+      $('console').style.borderTopColor = 'var(--line)';
+      renderConsoleJobs();
+    }
+  } else renderConsoleJobs();
 }
 function showConsoleJob(id) {
   const job = consoleJobs.get(id);
@@ -1222,6 +1293,7 @@ function followJob(id, actionBody, waitForCompletion = false) {
   job.promise = new Promise(resolve => { resolveDone = resolve; });
   job.resolveDone = resolveDone;
   consoleJobs.set(id, job);
+  consoleJobOrder.push(id);
   showConsoleJob(id);
   const tick = async () => {
     if (job.requestPending) return;
