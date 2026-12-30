@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Менеджер контейнеров 1С: веб-панель для локальной сети (только стандартная библиотека Python).
 Слушает LAN-адрес сервера, требует случайный токен и выполняет лишь заранее заданные действия."""
-import argparse, json, os, re, secrets, shlex, shutil, signal, socket, subprocess, sys, tempfile, threading, time, webbrowser
+import argparse, hashlib, hmac, json, os, re, secrets, shlex, shutil, signal, socket, subprocess, sys, tempfile, threading, time, webbrowser
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote, urlencode
@@ -10,6 +10,111 @@ from urllib.request import Request, urlopen
 HERE = os.path.dirname(os.path.abspath(__file__))
 cfg = {}
 jobs, jobs_lock = {}, threading.Lock()
+AUTH_FILE = os.path.join(HERE, "auth.json")
+auth_lock = threading.Lock()
+auth_sessions = {}
+auth_failures = {}
+AUTH_SESSION_TTL = 12 * 60 * 60
+AUTH_PBKDF2_ROUNDS = 310000
+
+def load_auth_config():
+    try:
+        with open(AUTH_FILE, encoding="utf-8") as f:
+            value = json.load(f)
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+def save_auth_config(value):
+    tmp = AUTH_FILE + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(value, f, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, AUTH_FILE)
+    try:
+        os.chmod(AUTH_FILE, 0o600)
+    except OSError:
+        pass
+
+def password_hash(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, AUTH_PBKDF2_ROUNDS).hex()
+
+def auth_status():
+    return {"configured": bool(load_auth_config().get("password_hash"))}
+
+def create_auth_session():
+    token = secrets.token_urlsafe(32)
+    now = time.time()
+    with auth_lock:
+        expired = [key for key, expiry in auth_sessions.items() if expiry <= now]
+        for key in expired:
+            auth_sessions.pop(key, None)
+        auth_sessions[token] = now + AUTH_SESSION_TTL
+    return token
+
+def valid_auth_token(token):
+    if not isinstance(token, str) or not token or len(token) > 256:
+        return False
+    now = time.time()
+    with auth_lock:
+        expiry = auth_sessions.get(token)
+        if expiry is None:
+            return False
+        if expiry <= now:
+            auth_sessions.pop(token, None)
+            return False
+        auth_sessions[token] = now + AUTH_SESSION_TTL
+        return True
+
+def revoke_auth_token(token):
+    with auth_lock:
+        auth_sessions.pop(str(token or ""), None)
+
+def auth_public_post(path, payload, client_ip):
+    now = time.time()
+    with auth_lock:
+        failures = [stamp for stamp in auth_failures.get(client_ip, []) if now - stamp < 900]
+        auth_failures[client_ip] = failures
+        if len(failures) >= 5:
+            raise PermissionError("Слишком много попыток. Повторите вход через 15 минут.")
+    if path == "/api/auth/setup":
+        password = payload.get("password", "")
+        if not isinstance(password, str) or len(password) < 10 or len(password) > 1024:
+            raise ValueError("Пароль должен содержать от 10 до 1024 символов")
+        with auth_lock:
+            if load_auth_config().get("password_hash"):
+                raise PermissionError("Пароль администратора уже настроен. Используйте форму входа.")
+            salt = secrets.token_bytes(16)
+            save_auth_config({"salt": salt.hex(), "password_hash": password_hash(password, salt),
+                              "rounds": AUTH_PBKDF2_ROUNDS, "created_at": int(now)})
+        return {"ok": True, "token": create_auth_session()}
+    if path == "/api/auth/login":
+        password = payload.get("password", "")
+        if not isinstance(password, str) or len(password) > 1024:
+            password = ""
+        config = load_auth_config()
+        try:
+            salt = bytes.fromhex(config.get("salt", ""))
+            rounds = int(config.get("rounds", AUTH_PBKDF2_ROUNDS))
+            expected = str(config.get("password_hash", ""))
+            actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, rounds).hex()
+            valid = bool(expected) and hmac.compare_digest(actual, expected)
+        except (ValueError, TypeError):
+            valid = False
+        if not valid:
+            with auth_lock:
+                auth_failures.setdefault(client_ip, []).append(now)
+            raise PermissionError("Неверный пароль")
+        with auth_lock:
+            auth_failures.pop(client_ip, None)
+        return {"ok": True, "token": create_auth_session()}
+    if path == "/api/auth/logout":
+        revoke_auth_token(payload.get("token", ""))
+        return {"ok": True}
+    return None
 CONTAINERS = {"onec-server", "onec-postgres"}
 NAME_RE = re.compile(r"^(?!\.{1,2}$)[A-Za-z0-9_.-]{1,64}$")
 UUID_RE = re.compile(r"^[0-9a-fA-F-]{36}$")
@@ -2109,24 +2214,31 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _auth(self, q):
-        # Разрешаем только локальные адреса интерфейсов сервера, чтобы сохранить
-        # защиту Host от DNS-rebinding, но разрешить подключение из LAN.
+    def _valid_host(self):
         try:
             host = urlparse("//" + (self.headers.get("Host") or "")).hostname
         except ValueError:
             return False
-        if not host or host.lower() not in cfg.get("allowed_hosts", set()):
+        return bool(host and host.lower() in cfg.get("allowed_hosts", set()))
+
+    def _auth(self, q):
+        if not self._valid_host():
             return False
         tok = self.headers.get("X-Token") or q.get("token", [""])[0]
-        return secrets.compare_digest(tok, cfg["token"])
+        return valid_auth_token(tok)
 
     def do_GET(self):
         u = urlparse(self.path); q = parse_qs(u.query)
+        if not self._valid_host():
+            return self._send(403, {"error": "доступ запрещён"})
+        if u.path == "/":
+            html = open(os.path.join(HERE, "index.html"), "rb").read()
+            return self._send(200, html, "text/html; charset=utf-8")
+        if u.path == "/api/auth/status":
+            return self._send(200, auth_status())
         if not self._auth(q):
-            return self._send(403, {"error": "доступ запрещён: откройте ссылку с токеном из консоли"})
+            return self._send(401, {"error": "требуется авторизация"})
         try:
-            if u.path == "/":
                 html = open(os.path.join(HERE, "index.html"), "rb").read()
                 return self._send(200, html, "text/html; charset=utf-8")
             if u.path == "/api/base_descriptions":
@@ -2180,10 +2292,18 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urlparse(self.path)
-        if not self._auth({}):
+        if not self._valid_host():
             return self._send(403, {"error": "доступ запрещён"})
         try:
             n = int(self.headers.get("Content-Length") or 0)
+            if u.path in ("/api/auth/setup", "/api/auth/login", "/api/auth/logout"):
+                if n <= 0 or n > 4096:
+                    return self._send(400, {"error": "некорректный запрос авторизации"})
+                payload = json.loads(self.rfile.read(n).decode("utf-8"))
+                result = auth_public_post(u.path, payload, self.client_address[0])
+                return self._send(200, result)
+            if not self._auth({}):
+                return self._send(401, {"error": "требуется авторизация"})
             if u.path == "/api/base_descriptions":
                 if n <= 0 or n > 4096:
                     return self._send(400, {"error": "некорректный запрос описания базы"})
@@ -2472,6 +2592,8 @@ class H(BaseHTTPRequestHandler):
             if not cfg["docker"] and body.get("action") in ("container_op", "compose_op", "infobase_create", "infobase_drop", "session_kill", "session_kill_many", "import_file", "start_server_with_dt", "restore_pg_dump", "postgres_create_admin", "postgres_update_role", "postgres_drop_role", "postgres_drop_db", "backup_pg", "set_memory", "recreate_server", "license_server_activate", "license_distribution_allow", "apache_op", "web_publish", "web_delete"):
                 return self._send(400, {"error": "Docker недоступен для этого пользователя"})
             return self._send(200, {"job": do_action(body)})
+        except PermissionError as e:
+            return self._send(403, {"error": str(e)})
         except ValueError as e:
             return self._send(400, {"error": str(e)})
         except Exception as e:
@@ -2492,7 +2614,7 @@ def main():
     if bind_host not in ("0.0.0.0", "::"):
         allowed_hosts.add(bind_host.lower())
     cfg.update(server_dir=os.path.abspath(a.server_dir),
-               token=a.token or secrets.token_urlsafe(24), docker=detect_docker(),
+               token="", docker=detect_docker(),
                bind_host=bind_host, allowed_hosts=allowed_hosts)
     load_backup_schedule()
     load_update_schedule()
@@ -2509,8 +2631,9 @@ def main():
     link_host = lan_ip if bind_host in ("0.0.0.0", "::") else bind_host
     if ":" in link_host and not link_host.startswith("["):
         link_host = "[" + link_host + "]"
-    url = "http://%s:%d/?token=%s" % (link_host, a.port, cfg["token"])
+    url = "http://%s:%d/" % (link_host, a.port)
     print("Менеджер 1С запущен на %s:%d. Откройте в браузере:\n  %s" % (bind_host, a.port, url))
+    print("При первом открытии задайте пароль администратора веб-панели.")
     print("Docker: %s" % (" ".join(cfg["docker"]) if cfg["docker"] else "НЕДОСТУПЕН (см. подсказку в панели)"))
     print("Остановка: Ctrl+C")
     if not a.no_browser:
