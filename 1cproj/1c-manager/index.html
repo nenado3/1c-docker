@@ -889,9 +889,11 @@ input[type="checkbox"],input[type="radio"]{
           <div><label>Имя новой информационной базы 1С</label><input id="importNewIb" placeholder="например mybase2"></div>
           <div><label>Имя новой базы PostgreSQL <span class="mut">(пусто — как имя ИБ)</span></label><input id="importNewDbName" placeholder="например mybase2"></div>
         </div>
-        <label class="import-check"><input id="importAddLicense" type="checkbox"> Добавить лицензию</label>
-        <div id="importLicenseField" hidden>
-          <label>Файл лицензии (.lic)</label><input id="importLicenseFile" type="file" accept=".lic,application/octet-stream">
+        <div id="importLicenseControls" hidden>
+          <label class="import-check"><input id="importAddLicense" type="checkbox"> Добавить лицензию</label>
+          <div id="importLicenseField" hidden>
+            <label>Файл лицензии (.lic)</label><input id="importLicenseFile" type="file" accept=".lic,application/octet-stream">
+          </div>
         </div>
       </div>
       <div id="importExistingBaseFields">
@@ -1005,9 +1007,11 @@ input[type="checkbox"],input[type="radio"]{
   <label>Пароль PostgreSQL <span class="mut">(для отдельного пользователя обязателен; иначе — из .env)</span></label><input id="dtDbPwd" type="password" autocomplete="new-password">
   <p class="mut">Подключение внутри Docker: postgres:5432. Для каждой новой базы создаётся отдельная БД PostgreSQL. Сервер и порт заданы конфигурацией Docker и здесь не меняются.</p>
   <label>Файл резервной копии .dt</label><input id="dtFile" type="file" accept=".dt,application/octet-stream">
-  <label class="import-check"><input id="dtAddLicense" type="checkbox"> Добавить лицензию</label>
-  <div id="dtLicenseField" hidden>
-    <label>Файл лицензии (.lic)</label><input id="dtLicenseFile" type="file" accept=".lic,application/octet-stream">
+  <div id="dtLicenseControls" hidden>
+    <label class="import-check"><input id="dtAddLicense" type="checkbox"> Добавить лицензию</label>
+    <div id="dtLicenseField" hidden>
+      <label>Файл лицензии (.lic)</label><input id="dtLicenseFile" type="file" accept=".lic,application/octet-stream">
+    </div>
   </div>
   <p class="mut" id="dtDialogHint">Будет создана новая база PostgreSQL и зарегистрирована в кластере 1С. Существующие базы не перезаписываются.</p>
   <div class="row"><button class="b" id="dtOk">Продолжить</button><button class="b sec" id="dtCancel">Отмена</button></div>
