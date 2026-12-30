@@ -2234,6 +2234,9 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path); q = parse_qs(u.query)
         if not self._valid_host():
             return self._send(403, {"error": "доступ запрещён"})
+        if u.path == "/login":
+            html = open(os.path.join(HERE, "login.html"), "rb").read()
+            return self._send(200, html, "text/html; charset=utf-8")
         if u.path == "/":
             html = open(os.path.join(HERE, "index.html"), "rb").read()
             return self._send(200, html, "text/html; charset=utf-8")
