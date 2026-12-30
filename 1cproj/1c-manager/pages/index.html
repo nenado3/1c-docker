@@ -1597,13 +1597,14 @@ async function refreshDumpSessions() {
 }
 
 async function loadBases() {
-  const [r, web, apache, descriptions] = await Promise.all([
-    api('/api/infobases'), api('/api/web_status'), api('/api/apache_status'), api('/api/base_descriptions')
+  const [r, web, apache, descriptions, publicationNames] = await Promise.all([
+    api('/api/infobases'), api('/api/web_status'), api('/api/apache_status'), api('/api/base_descriptions'), api('/api/base_publications')
   ]);
   $('bErr').textContent = r.error ? 'Не удалось получить список: ' + r.error :
     (web.error ? 'Не удалось проверить публикации: ' + web.error : '');
   const items = r.items || [];
   const savedDescriptions = descriptions.items || {};
+  const savedPublicationNames = publicationNames.items || {};
   $('importBase').innerHTML = items.length ? '<option value="">Выберите базу</option>' + items.map(i => '<option value="' + esc(i.name) + '">' + esc(i.name) + '</option>').join('') : '<option value="">Нет доступных баз</option>';
   // Сохраняем выбранную базу обновления при повторной загрузке списка.
   // loadBases() вызывается после операций и при обновлении вкладки, поэтому
@@ -1647,13 +1648,14 @@ async function loadBases() {
   const webChecks = web.checks || {};
   window.baseSettingsMarkup = {};
   $('bBody').innerHTML = items.length ? items.map(i => {
-    const isPublished = published.has(String(i.name).toLowerCase());
-    const check = webChecks[i.name] || {};
+    const publicationName = savedPublicationNames[i.name] || i.name;
+    const isPublished = published.has(String(publicationName).toLowerCase());
+    const check = webChecks[publicationName] || {};
     const webAction = web.error
       ? '<button class="b sec" disabled>Статус публикации неизвестен</button>'
       : (isPublished
-        ? '<button class="b sec" data-webdel="' + esc(i.name) + '">Снять публикацию</button>'
-        : '<button class="b" data-webpub="' + esc(i.name) + '">Опубликовать в браузере</button>');
+        ? '<button class="b sec" data-webdel="' + esc(i.name) + '" data-publication-name="' + esc(publicationName) + '">Снять публикацию</button>'
+        : '<button class="b" data-webpub="' + esc(i.name) + '" data-publication-name="' + esc(publicationName) + '">Опубликовать в браузере</button>');
     const webBadge = web.error ? '<span class="badge warn">Статус неизвестен</span>' :
       (!isPublished ? '<span class="badge">Не опубликована</span>' :
         (check.available ? (check.redirect
@@ -1661,7 +1663,7 @@ async function loadBases() {
           : '<span class="badge ok">Веб доступен</span>') :
           '<span class="badge bad" title="' + esc(check.error || (check.http_code ? 'HTTP ' + check.http_code : 'Нет ответа')) + '">Веб недоступен' +
           (check.http_code ? ' (HTTP ' + esc(check.http_code) + ')' : '') + '</span>'));
-    const publicationUrl = isPublished ? buildWebPublicationUrl(i.name) : '';
+    const publicationUrl = isPublished ? buildWebPublicationUrl(publicationName) : '';
     const openWeb = isPublished
       ? '<button type="button" class="b green" data-open-web="' + esc(publicationUrl) +
         '" title="Открыть публикацию по HTTP: ' + esc(publicationUrl) + '">Открыть веб</button>'
@@ -1696,7 +1698,10 @@ async function loadBases() {
         '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button class="b" data-save-base-credentials="' + esc(i.name) + '">Сохранить доступы</button><span id="baseSettingsCredentialsStatus" class="mut" role="status"></span></div>' +
       '</div>' +
       '<div style="border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:9px">' +
-        '<b>Веб-публикация</b><div class="row" style="flex-wrap:wrap;gap:8px">' + webAction + '</div>' +
+        '<b>Веб-публикация</b>' +
+        '<div><label for="baseSettingsPublicationName">Имя публикации в адресе</label><input id="baseSettingsPublicationName" maxlength="63" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,62}" value="' + esc(publicationName) + '" ' + (isPublished ? 'readonly' : '') + ' style="width:100%;box-sizing:border-box" placeholder="например, demo"></div>' +
+        '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button class="b" data-save-base-publication="' + esc(i.name) + '" ' + (isPublished ? 'disabled' : '') + '>Сохранить имя публикации</button><span id="baseSettingsPublicationStatus" class="mut" role="status">' + (isPublished ? 'Сначала снимите публикацию, чтобы изменить адрес.' : 'Латинские буквы, цифры, точка, дефис и подчёркивание.') + '</span></div>' +
+        '<div class="row" style="flex-wrap:wrap;gap:8px">' + webAction + '</div>' +
       '</div>' +
       '<div style="border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:9px">' +
         '<b>Доступ и блокировка</b><div class="row" style="flex-wrap:wrap;gap:8px">' + lockAction + '</div>' +
@@ -2422,13 +2427,37 @@ document.addEventListener('click', async e => {
     if (t.dataset.apache === 'stop' && !confirm('Остановить Apache? Веб-клиент станет недоступен.')) return;
     return runAction({action:'apache_op', op:t.dataset.apache});
   }
+  if (t.dataset.saveBasePublication) {
+    const baseName = t.dataset.saveBasePublication;
+    const status = $('baseSettingsPublicationStatus');
+    const publicationName = $('baseSettingsPublicationName').value.trim();
+    t.disabled = true;
+    if (status) status.textContent = 'Сохранение…';
+    try {
+      const result = await api('/api/base_publications', {name:baseName, publication_name:publicationName});
+      if (result.error) throw new Error(result.error);
+      if (status) status.textContent = 'Имя публикации сохранено';
+      await loadBases();
+      $('baseSettingsTitle').textContent = 'Настройки базы: ' + baseName;
+      $('baseSettingsContent').innerHTML = window.baseSettingsMarkup?.[baseName] || '';
+      const refreshedStatus = $('baseSettingsPublicationStatus');
+      if (refreshedStatus) refreshedStatus.textContent = 'Имя публикации сохранено';
+    } catch (err) {
+      if (status) status.textContent = 'Ошибка: ' + err.message;
+    } finally {
+      t.disabled = false;
+    }
+    return;
+  }
   if (t.dataset.webpub) {
-    if (!confirm('Опубликовать базу «' + t.dataset.webpub + '» для веб-клиента 1С?')) return;
-    return runAction({action:'web_publish', name:t.dataset.webpub});
+    const publicationName = t.dataset.publicationName || t.dataset.webpub;
+    if (!confirm('Опубликовать базу «' + t.dataset.webpub + '» по адресу /' + publicationName + '/?')) return;
+    return runAction({action:'web_publish', name:t.dataset.webpub, publication_name:publicationName});
   }
   if (t.dataset.webdel) {
-    if (!confirm('Снять веб-публикацию базы «' + t.dataset.webdel + '»?')) return;
-    return runAction({action:'web_delete', name:t.dataset.webdel});
+    const publicationName = t.dataset.publicationName || t.dataset.webdel;
+    if (!confirm('Снять веб-публикацию «' + publicationName + '» базы «' + t.dataset.webdel + '»?')) return;
+    return runAction({action:'web_delete', name:t.dataset.webdel, publication_name:publicationName});
   }
   if (t.dataset.dump) {
     const baseName = t.dataset.dump;
