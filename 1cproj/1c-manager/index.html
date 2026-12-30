@@ -13,7 +13,7 @@ body.auth-locked #authGate{display:flex}
 .auth-card{width:min(100%,410px);padding:30px;border:1px solid var(--line);border-radius:18px;background:var(--card);box-shadow:0 20px 70px rgba(0,0,0,.14)}
 .auth-mark{display:grid;place-items:center;width:48px;height:48px;margin-bottom:18px;border-radius:14px;background:color-mix(in srgb,var(--acc) 13%,var(--bg));color:var(--acc);font-size:23px}
 .auth-card h2{margin:0 0 7px;font-size:23px}.auth-card p{margin:0 0 20px;color:var(--mut);font-size:13px;line-height:1.55}
-.auth-card label{display:block;margin:0 0 7px;color:var(--fg);font-weight:600}.auth-card input{display:block;width:100%;min-width:0;height:46px;padding:10px 12px;border-radius:9px}
+.auth-password-row{display:flex;align-items:center;gap:12px;min-width:0}.auth-card label{display:block;flex:0 0 170px;margin:0;color:var(--fg);font-weight:600}.auth-card input{display:block;flex:1 1 auto;width:100%;min-width:0;height:46px;padding:10px 12px;border-radius:9px}@media(max-width:480px){.auth-password-row{align-items:stretch;flex-direction:column;gap:6px}.auth-card label{flex:auto}}
 .auth-card button{width:100%;height:44px;margin:16px 0 0}.auth-error{min-height:20px;margin-top:12px;color:var(--bad);font-size:12px}
 .auth-logout{margin-left:auto!important}
 
@@ -514,8 +514,10 @@ input[type="checkbox"],input[type="radio"]{
     <div class="auth-mark" aria-hidden="true">⌑</div>
     <h2 id="authTitle">Вход в менеджер 1С</h2>
     <p id="authDescription">Введите пароль администратора, чтобы подключиться к веб-менеджеру.</p>
-    <label for="authPassword" id="authPasswordLabel">Пароль администратора</label>
-    <input id="authPassword" type="password" autocomplete="current-password" minlength="10" maxlength="1024" required>
+    <div class="auth-password-row">
+      <label for="authPassword" id="authPasswordLabel">Пароль администратора</label>
+      <input id="authPassword" type="password" autocomplete="current-password" minlength="10" maxlength="1024" required>
+    </div>
     <button class="b" id="authSubmit" type="submit">Войти</button>
     <div class="auth-error" id="authError" role="alert" aria-live="polite"></div>
   </form>
