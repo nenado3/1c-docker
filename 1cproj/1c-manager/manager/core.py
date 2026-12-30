@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 from manager.data.auth import auth_public_post, auth_status, revoke_auth_token, valid_auth_token
 from manager.data.credentials import effective_base_credentials, get_base_credentials, load_base_credentials, save_base_credentials
 from manager.data.descriptions import load_base_descriptions, save_base_description
+from manager.data.publications import load_base_publication_names, save_base_publication_name
 from manager.services.docker import configure as configure_docker, detect_docker, dk
 from manager.utils.validation import MEM_RE, NAME_RE, UUID_RE
 
