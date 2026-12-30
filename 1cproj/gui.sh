@@ -33,7 +33,8 @@ if command -v systemctl >/dev/null 2>&1 && systemctl cat "$SERVICE" >/dev/null 2
       | grep -A1 'Менеджер 1С запущен на ' \
       | grep -Eo 'https?://[^[:space:]]+' \
       | tail -n 1 \
-      | sed 's/[),;.]$//' || true)"
+      | sed 's/[),;.]$//' \
+      | sed 's/[?#].*$//' || true)"
     [[ "$URL" == http://* ]] && break
     URL=""
     sleep 1
