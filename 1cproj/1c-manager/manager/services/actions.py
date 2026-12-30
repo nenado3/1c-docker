@@ -275,9 +275,10 @@ def do_action(body):
         return run_job("Apache: " + op, cfg["docker"] + ["exec", "onec-server", "/usr/local/bin/manage-web.sh", op])
     if a in ("web_publish", "web_delete"):
         name = need(body, "name", NAME_RE)
+        publication_name = need(body, "publication_name", re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$"), 63)
         op = "publish" if a == "web_publish" else "delete"
         title = ("Публикация веб-клиента базы " if op == "publish" else "Удаление веб-публикации базы ") + name
-        return run_job(title, cfg["docker"] + ["exec", "onec-server", "/usr/local/bin/manage-web.sh", op, name])
+        return run_job(title, cfg["docker"] + ["exec", "onec-server", "/usr/local/bin/manage-web.sh", op, name, publication_name])
     if a == "license_distribution_allow":
         ids = body.get("infobases")
         if not isinstance(ids, list) or not ids or len(ids) > 100:
