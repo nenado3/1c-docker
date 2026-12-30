@@ -1343,6 +1343,16 @@ async function runAction(body) {
   followJob(r.job, body);
   return r.job;
 }
+// Действия из настроек базы выполняются до завершения, затем список баз
+// обновляется, а форма настроек закрывается.
+async function runBaseSettingsAction(body) {
+  const jobId = await runAction(body);
+  if (!jobId) return null;
+  await followJob(jobId, body, true);
+  $('dlgBaseSettings').close();
+  await loadBases();
+  return jobId;
+}
 function followJob(id, actionBody, waitForCompletion = false) {
   if (!id) return Promise.resolve();
   if (consoleJobs.has(id)) return consoleJobs.get(id).promise || Promise.resolve();
@@ -2454,15 +2464,16 @@ document.addEventListener('click', async e => {
   if (t.dataset.webpub) {
     const publicationName = t.dataset.publicationName || t.dataset.webpub;
     if (!confirm('Опубликовать базу «' + t.dataset.webpub + '» по адресу /' + publicationName + '/?')) return;
-    return runAction({action:'web_publish', name:t.dataset.webpub, publication_name:publicationName});
+    return runBaseSettingsAction({action:'web_publish', name:t.dataset.webpub, publication_name:publicationName});
   }
   if (t.dataset.webdel) {
     const publicationName = t.dataset.publicationName || t.dataset.webdel;
     if (!confirm('Снять веб-публикацию «' + publicationName + '» базы «' + t.dataset.webdel + '»?')) return;
-    return runAction({action:'web_delete', name:t.dataset.webdel, publication_name:publicationName});
+    return runBaseSettingsAction({action:'web_delete', name:t.dataset.webdel, publication_name:publicationName});
   }
   if (t.dataset.dump) {
     const baseName = t.dataset.dump;
+    $('dlgBaseSettings').close();
     $('dName').value = baseName;
     $('dUser').value = $('dPwd').value = '';
     $('dlgDump').showModal();
@@ -2471,6 +2482,7 @@ document.addEventListener('click', async e => {
     return;
   }
   if (t.dataset.drop) {
+    $('dlgBaseSettings').close();
     $('dropName').value = t.dataset.name;
     $('dropUser').value = '';
     $('dropPwd').value = '';
