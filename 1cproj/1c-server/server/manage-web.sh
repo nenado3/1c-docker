@@ -39,6 +39,7 @@ case "$ACTION" in
     done
     [[ -n "$WEBINST" ]] || fail "webinst не найден. Проверьте, что компонент ws установлен в образе 1С."
     if [[ "$ACTION" == "publish" ]]; then
+      [[ ! -f "$WEB_ROOT/$PUBLICATION_NAME/default.vrd" ]] || fail "имя веб-публикации уже занято: $PUBLICATION_NAME"
       mkdir -p "$WEB_ROOT/$PUBLICATION_NAME"
       chown -R usr1cv8:grp1cv8 "$WEB_ROOT/$PUBLICATION_NAME"
       echo "Публикация базы '$NAME' под именем '$PUBLICATION_NAME' на Apache 2.4..."
