@@ -307,6 +307,12 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 #console-resize:after{content:"";width:42px;height:3px;border-radius:3px;background:#64748b;opacity:.75}
 #console-resize:hover:after{background:var(--acc);opacity:1}
 #console .bar{display:flex;gap:10px;align-items:center;padding:6px 14px;font-size:13px;border-bottom:1px solid #1f2937;flex:none}
+#jobTabs{display:flex;gap:6px;align-items:center;padding:5px 10px;overflow-x:auto;flex:none;border-bottom:1px solid #26354c;scrollbar-width:thin}
+.job-tab{flex:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid #40516b;border-radius:7px;background:#1b2b43;color:#cbd6e6;padding:5px 10px;font-size:11px;cursor:pointer}
+.job-tab.active{background:#31568a;border-color:#6d9ce5;color:#fff}
+.job-tab.running:before{content:"●";color:#f2bd59;margin-right:6px}
+.job-tab.done:before{content:"●";color:#52d39a;margin-right:6px}
+.job-tab.error:before{content:"●";color:#ff7883;margin-right:6px}
 #console pre{margin:0;padding:8px 14px;overflow:auto;flex:1;font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}
 .logs{background:var(--con);color:var(--confg);padding:10px;border-radius:8px;max-height:340px;overflow:auto;white-space:pre-wrap;font:12.5px/1.4 ui-monospace,Menlo,monospace}
 
@@ -801,6 +807,7 @@ input[type="checkbox"],input[type="radio"]{
   <div id="console-resize" role="separator" aria-label="Изменить высоту консоли" aria-orientation="horizontal" title="Перетащите, чтобы изменить высоту"></div>
   <div class="bar"><b>Консоль</b><span id="jobTitle" class="mut">нет задач</span><span id="jobState" class="badge"></span>
     <button class="b sec" id="clearCon" style="margin-left:auto">Очистить</button></div>
+  <div id="jobTabs" aria-label="Окна процессов" role="tablist"></div>
   <pre id="conOut"></pre>
 </div>
 
@@ -1117,8 +1124,10 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtSize = n => n > 1048576 ? (n/1048576).toFixed(1)+' МБ' : n > 1024 ? (n/1024).toFixed(1)+' КБ' : n+' Б';
 const fmtDate = t => new Date(t*1000).toLocaleString('ru-RU');
-let state = {docker:false}, curTab = 'containers', logsFor = null, polling = null, dtLaunchMode = 'base';
-let consoleHeadersCleared = false;
+let state = {docker:false}, curTab = 'containers', logsFor = null, dtLaunchMode = 'base';
+const consoleJobs = new Map();
+let activeConsoleJobId = null;
+let consoleSystemLines = [];
 
 async function api(path, body) {
   const opt = {headers: {'X-Token': TOKEN}};
@@ -1158,48 +1167,96 @@ function setupConsoleResize() {
   window.addEventListener('resize', () => applyHeight(panel.getBoundingClientRect().height));
 }
 
-function conLine(t) { const o = $('conOut'); o.appendChild(document.createTextNode(String(t) + '\n')); while (o.childNodes.length > 3000) o.removeChild(o.firstChild); o.scrollTop = o.scrollHeight; }
-
+function renderConsoleJobs() {
+  const tabs = $('jobTabs');
+  tabs.innerHTML = '';
+  const ordered = Array.from(consoleJobs.values()).sort((a,b) => a.created - b.created);
+  ordered.forEach(job => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'job-tab ' + job.status + (job.id === activeConsoleJobId ? ' active' : '');
+    button.textContent = job.title;
+    button.title = job.title + (job.status === 'running' ? ' — выполняется' : job.status === 'done' ? ' — готово' : ' — ошибка');
+    button.setAttribute('role','tab');
+    button.setAttribute('aria-selected', job.id === activeConsoleJobId ? 'true' : 'false');
+    button.onclick = () => showConsoleJob(job.id);
+    tabs.appendChild(button);
+  });
+}
+function showConsoleJob(id) {
+  const job = consoleJobs.get(id);
+  if (!job) return;
+  activeConsoleJobId = id;
+  $('jobTitle').textContent = job.title;
+  $('jobState').textContent = job.status === 'running' ? 'выполняется…' : (job.status === 'done' ? 'готово' : job.status === 'error' ? 'ошибка (код ' + job.rc + ')' : '');
+  $('jobState').className = 'badge ' + (job.status === 'running' ? 'warn' : job.status === 'done' ? 'ok' : job.status === 'error' ? 'bad' : '');
+  $('conOut').textContent = job.lines.join('\n') + (job.lines.length ? '\n' : '');
+  $('conOut').scrollTop = $('conOut').scrollHeight;
+  $('console').style.borderTopColor = job.status === 'error' ? 'var(--bad)' : (job.status === 'done' ? 'var(--ok)' : 'var(--line)');
+  renderConsoleJobs();
+}
+function conLine(t) {
+  const job = consoleJobs.get(activeConsoleJobId);
+  if (job) {
+    job.lines.push(String(t));
+    if (job.lines.length > 3000) job.lines.splice(0, job.lines.length - 3000);
+    if (activeConsoleJobId) $('conOut').textContent = job.lines.join('\n') + '\n';
+  } else {
+    consoleSystemLines.push(String(t));
+    if (consoleSystemLines.length > 3000) consoleSystemLines.shift();
+    $('conOut').textContent = consoleSystemLines.join('\n') + '\n';
+  }
+  $('conOut').scrollTop = $('conOut').scrollHeight;
+}
 async function runAction(body) {
   const r = await api('/api/action', body);
-  if (r.error) { conLine('ОШИБКА: ' + r.error); return; }
+  if (r.error) { conLine('ОШИБКА: ' + r.error); return null; }
   followJob(r.job, body);
+  return r.job;
 }
-
-function followJob(id, actionBody) {
-  consoleHeadersCleared = false;
-  if (polling) clearInterval(polling);
-  let since = 0;
-  let requestPending = false;
-  $('conOut').textContent = '';
+function followJob(id, actionBody, waitForCompletion = false) {
+  if (!id) return Promise.resolve();
+  if (consoleJobs.has(id)) return consoleJobs.get(id).promise || Promise.resolve();
+  const job = {id, title:'Задача ' + id, status:'running', rc:null, lines:[], created:Date.now(), since:0, requestPending:false, timer:null, actionBody};
+  let resolveDone;
+  job.promise = new Promise(resolve => { resolveDone = resolve; });
+  job.resolveDone = resolveDone;
+  consoleJobs.set(id, job);
+  showConsoleJob(id);
   const tick = async () => {
-    // Не допускаем параллельные запросы, если сервер отвечает дольше интервала опроса.
-    if (requestPending) return;
-    requestPending = true;
-    const j = await api('/api/job?id=' + id + '&since=' + since);
-    requestPending = false;
-    if (j.error) { conLine('ОШИБКА: ' + j.error); clearInterval(polling); return; }
-    if (!consoleHeadersCleared) {
-      $('jobTitle').textContent = j.title;
-      const st = $('jobState');
-      st.textContent = j.status === 'running' ? 'выполняется…' : (j.status === 'done' ? 'готово' : 'ошибка (код ' + j.rc + ')');
-      st.className = 'badge ' + (j.status === 'running' ? 'warn' : j.status === 'done' ? 'ok' : 'bad');
+    if (job.requestPending) return;
+    job.requestPending = true;
+    const j = await api('/api/job?id=' + encodeURIComponent(id) + '&since=' + job.since);
+    job.requestPending = false;
+    if (j.error) {
+      job.lines.push('ОШИБКА: ' + j.error);
+      job.status = 'error'; job.rc = -1;
+    } else {
+      job.title = j.title || job.title;
+      (j.lines || []).forEach(line => job.lines.push(String(line)));
+      if (job.lines.length > 3000) job.lines.splice(0, job.lines.length - 3000);
+      job.since = j.next || job.since;
+      job.status = j.status || job.status;
+      job.rc = j.rc;
     }
-    j.lines.forEach(conLine); since = j.next;
-    $('console').style.borderTopColor = j.status === 'error' ? 'var(--bad)' : (j.status === 'done' ? 'var(--ok)' : 'var(--line)');
-    if (j.status !== 'running') {
-      clearInterval(polling); polling = null;
-      if (j.status === 'done' && actionBody?.action === 'infobase_sessions_lock') {
+    if (activeConsoleJobId === id) showConsoleJob(id); else renderConsoleJobs();
+    if (job.status !== 'running') {
+      if (job.timer) clearInterval(job.timer);
+      job.timer = null;
+      if (job.status === 'done' && actionBody?.action === 'infobase_sessions_lock') {
         try {
           const states = JSON.parse(localStorage.getItem('oneCInfobaseLockStates') || '{}');
           states[actionBody.id] = !!actionBody.locked;
           localStorage.setItem('oneCInfobaseLockStates', JSON.stringify(states));
         } catch (e) {}
       }
+      job.resolveDone?.();
       loadTab(curTab);
     }
   };
-  tick(); polling = setInterval(tick, 1000);
+  tick();
+  job.timer = setInterval(tick, 1000);
+  return waitForCompletion ? job.promise : undefined;
 }
 
 function stateBadge(s) {
@@ -2475,19 +2532,9 @@ $('activateServerLicense').onclick = async () => {
 async function runLicenseJob(body) {
   const started = await api('/api/action', body);
   if (started.error) throw new Error(started.error);
-  let since = 0;
-  while (true) {
-    const job = await api('/api/job?id=' + encodeURIComponent(started.job) + '&since=' + since);
-    if (job.error) throw new Error(job.error);
-    (job.lines || []).forEach(conLine);
-    since = job.next || since;
-    $('jobTitle').textContent = job.title || 'Лицензирование';
-    $('jobState').textContent = job.status === 'running' ? 'выполняется…' : (job.status === 'done' ? 'готово' : 'ошибка (код ' + job.rc + ')');
-    $('jobState').className = 'badge ' + (job.status === 'running' ? 'warn' : job.status === 'done' ? 'ok' : 'bad');
-    if (job.status === 'done') return;
-    if (job.status === 'error') throw new Error('Операция завершилась с ошибкой. Подробности см. в консоли.');
-    await new Promise(resolve => setTimeout(resolve, 900));
-  }
+  await followJob(started.job, body, true);
+  const job = consoleJobs.get(started.job);
+  if (job && job.status === 'error') throw new Error('Операция завершилась с ошибкой. Подробности см. в окне процесса.');
 }
 async function uploadAndActivateLicense(file, statusId) {
   if (!file) throw new Error('Выберите файл лицензии .lic.');
@@ -2578,11 +2625,13 @@ $('autoLicenseApply').onclick = async () => {
 
 $('logsRefresh').onclick = loadLogs; $('logsTail').onchange = loadLogs;
 $('clearCon').onclick = () => {
-  // Во время выполнения очищаем только вывод: заголовок и статус текущей задачи оставляем.
-  const taskRunning = Boolean(polling);
-  consoleHeadersCleared = taskRunning;
-  $('conOut').textContent = '';
-  if (!taskRunning) {
+  const job = consoleJobs.get(activeConsoleJobId);
+  if (job) {
+    job.lines = [];
+    showConsoleJob(job.id);
+  } else {
+    consoleSystemLines = [];
+    $('conOut').textContent = '';
     $('jobTitle').textContent = 'нет задач';
     $('jobState').textContent = '';
     $('jobState').className = 'badge';
@@ -2643,7 +2692,7 @@ loadWeeklyUpdateSchedule();
  // Не обновляем во время фоновой задачи, открытого диалога или скрытой страницы,
  // чтобы не сбрасывать введённые данные и не мешать работе пользователя.
  setInterval(() => {
-   if (document.hidden || polling || document.querySelector('dialog[open]')) return;
+   if (document.hidden || Array.from(consoleJobs.values()).some(job => job.status === 'running') || document.querySelector('dialog[open]')) return;
    const active = document.querySelector('#tabs button.on');
    if (!active) return;
    const tab = active.dataset.tab;
