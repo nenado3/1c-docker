@@ -20,5 +20,5 @@ def dk(*args, timeout=40):
     if not _config["docker"]:
         raise RuntimeError("Docker недоступен: добавьте пользователя в группу docker "
                            "(sudo usermod -aG docker $USER, затем перезайдите) или запустите панель от root")
-    return subprocess.run(cfg["docker"] + list(args), capture_output=True, text=True,
+    return subprocess.run(_config["docker"] + list(args), capture_output=True, text=True,
                           errors="replace", timeout=timeout)
