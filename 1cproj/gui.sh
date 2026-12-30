@@ -25,8 +25,8 @@ if command -v systemctl >/dev/null 2>&1 && systemctl cat "$SERVICE" >/dev/null 2
     sudo systemctl start "$SERVICE"
   fi
 
-  # Токен генерируется при старте приложения. Берём URL только из строки,
-  # следующей непосредственно за сообщением о запуске менеджера.
+  # Берём адрес панели из строки, следующей непосредственно за сообщением о запуске менеджера.
+  # Авторизация теперь выполняется в браузере, токен в URL не передаётся.
   URL=""
   for _ in {1..30}; do
     URL="$(journalctl -u "$SERVICE" -o cat --no-pager 2>/dev/null \
@@ -34,7 +34,7 @@ if command -v systemctl >/dev/null 2>&1 && systemctl cat "$SERVICE" >/dev/null 2
       | grep -Eo 'https?://[^[:space:]]+' \
       | tail -n 1 \
       | sed 's/[),;.]$//' || true)"
-    [[ "$URL" == http://* && "$URL" == *'?token='* ]] && break
+    [[ "$URL" == http://* ]] && break
     URL=""
     sleep 1
   done
