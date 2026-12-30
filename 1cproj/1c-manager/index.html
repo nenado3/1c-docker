@@ -184,7 +184,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 #dlgBuild .build-memory-card{min-width:0;padding:14px;border:1px solid var(--line);border-radius:13px;background:var(--bg)}
 #dlgBuild .build-memory-card .build-memory-icon{display:grid;place-items:center;width:34px;height:34px;margin-bottom:10px;border-radius:10px;background:color-mix(in srgb,var(--acc) 12%,var(--bg));color:var(--acc);font-size:17px}
 #dlgBuild .build-memory-card label{margin:0 0 7px;color:var(--fg);font-size:12px;font-weight:700}
-#dlgBuild .build-memory-card input{display:block;width:100%;min-width:0;height:41px;padding:8px 10px;border-radius:8px}
+#dlgBuild .build-memory-card .memory-input-group{display:flex;gap:6px;min-width:0}
+#dlgBuild .build-memory-card .memory-input-group input{flex:1 1 0;width:1px}
+#dlgBuild .build-memory-card .memory-input-group select{flex:0 0 78px;width:78px;min-width:0;height:41px;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg)}
 #dlgBuild .build-memory-card small{display:block;margin-top:6px;color:var(--mut);font-size:10px;line-height:1.4}
 #dlgBuild .build-note{padding:11px 13px;margin:15px 0 0;border:1px solid color-mix(in srgb,var(--warn) 35%,var(--line));border-radius:10px;background:color-mix(in srgb,var(--warn) 6%,var(--bg));color:var(--mut);font-size:12px;line-height:1.5}
 #dlgBuild .build-actions{display:flex;justify-content:flex-end;gap:8px;padding-top:17px;margin-top:18px;border-top:1px solid var(--line)}
@@ -553,7 +555,10 @@ input[type="checkbox"],input[type="radio"]{
     <h2>Память сервера 1С</h2>
     <div class="row">
       <span id="memNow" class="mut">…</span>
-      <input id="memLimit" placeholder="например 8 GB, 512 MB, 1024 KB или 0" style="min-width:220px">
+      <div class="memory-input-group">
+        <input id="memLimitValue" type="number" min="0" max="999999" step="1" inputmode="numeric" placeholder="0" aria-label="Числовое значение лимита памяти">
+        <select id="memLimitUnit" aria-label="Единица измерения"><option value="g">GB</option><option value="m">MB</option><option value="k">KB</option></select>
+      </div>
       <button class="b" id="memApply">Применить</button>
     </div>
     <p class="mut">Лимит хранится в <span class="mono">1c-server/.env</span> (SERVER_MEMORY_LIMIT) и применяется пересозданием контейнера onec-server: сервер 1С перезапустится, активные сеансы завершатся. 0 — без лимита (по умолчанию).</p>
@@ -1144,8 +1149,8 @@ input[type="checkbox"],input[type="radio"]{
     <div class="build-memory-card" style="margin-bottom:18px"><div class="build-memory-icon">↗</div><label for="buildOnecVersion">Версия платформы 1С</label><input id="buildOnecVersion" placeholder="например 8.5.1.1522" inputmode="decimal"><small>Версия должна соответствовать установщикам в папке server/dist</small></div>
     <h4 class="build-memory-title">Распределение оперативной памяти</h4>
     <div class="build-memory-grid">
-      <div class="build-memory-card"><div class="build-memory-icon">▦</div><label for="buildMem">Сервер 1С</label><input id="buildMem" placeholder="например 8 GB, 512 MB или 1024 KB"><small>Единицы: GB / MB / KB · 0 — без лимита</small></div>
-      <div class="build-memory-card"><div class="build-memory-icon">▤</div><label for="buildPgMem">PostgreSQL</label><input id="buildPgMem" placeholder="например 4 GB, 512 MB или 1024 KB"><small>Единицы: GB / MB / KB · 0 — без лимита</small></div>
+      <div class="build-memory-card"><div class="build-memory-icon">▦</div><label for="buildMemValue">Сервер 1С</label><div class="memory-input-group"><input id="buildMemValue" type="number" min="0" max="999999" step="1" inputmode="numeric" placeholder="0" aria-label="Лимит памяти сервера 1С"><select id="buildMemUnit" aria-label="Единица измерения"><option value="g">GB</option><option value="m">MB</option><option value="k">KB</option></select></div><small>0 — без ограничения</small></div>
+      <div class="build-memory-card"><div class="build-memory-icon">▤</div><label for="buildPgMemValue">PostgreSQL</label><div class="memory-input-group"><input id="buildPgMemValue" type="number" min="0" max="999999" step="1" inputmode="numeric" placeholder="0" aria-label="Лимит памяти PostgreSQL"><select id="buildPgMemUnit" aria-label="Единица измерения"><option value="g">GB</option><option value="m">MB</option><option value="k">KB</option></select></div><small>0 — без ограничения</small></div>
     </div>
     <div class="build-note">Это верхние лимиты Docker, а не заранее зарезервированная память. Фактическое потребление зависит от нагрузки. </div>
     <div class="build-actions"><button class="b sec" id="buildCancel">Отмена</button><button class="b" id="buildOk">Собрать образы</button></div>
@@ -1180,19 +1185,24 @@ function formatMemoryLimit(value) {
   const raw = String(value == null ? '0' : value).trim();
   return (!raw || raw === '0') ? 'без лимита' : formatMemoryValue(raw);
 }
-function memoryInputValue(value) {
-  const raw = String(value == null ? '0' : value).trim();
-  return (!raw || raw === '0') ? '0' : formatMemoryValue(raw);
+function setMemoryInput(prefix, value) {
+  const raw = String(value == null ? '0' : value).trim().toLowerCase();
+  const match = raw.match(/^([0-9]{1,6})([kmg])?$/);
+  if (!match) {
+    $(prefix + 'Value').value = '0';
+    $(prefix + 'Unit').value = 'g';
+    return;
+  }
+  $(prefix + 'Value').value = match[1];
+  $(prefix + 'Unit').value = match[2] || 'g';
 }
-function parseMemoryInput(value) {
-  const raw = String(value == null ? '' : value).trim().replace(/\s+/g, '').replace(',', '.').toLowerCase();
-  if (raw === '0') return '0';
-  const match = raw.match(/^([0-9]{1,6})(b|bytes?|k|kb|kib|m|mb|mib|g|gb|gib)?$/);
-  if (!match) return null;
-  const amount = match[1];
-  const unit = match[2] || 'g';
-  const suffix = ({b:'b',byte:'b',bytes:'b',k:'k',kb:'k',kib:'k',m:'m',mb:'m',mib:'m',g:'g',gb:'g',gib:'g'})[unit];
-  return amount + suffix;
+function parseMemoryInput(prefix) {
+  const amount = String($(prefix + 'Value').value || '').trim();
+  if (!/^[0-9]{1,6}$/.test(amount)) return null;
+  if (Number(amount) === 0) return '0';
+  const unit = $(prefix + 'Unit').value;
+  if (!['g', 'm', 'k'].includes(unit)) return null;
+  return amount + unit;
 }
 const fmtDate = t => new Date(t*1000).toLocaleString('ru-RU');
 let state = {docker:false}, curTab = 'containers', logsFor = null, dtLaunchMode = 'base';
@@ -1886,7 +1896,7 @@ $('fBackups').addEventListener('click', event => {
 async function loadMemory() {
   const r = await api('/api/memory');
   if (r.error) { $('memNow').textContent = 'Память: ' + r.error; return; }
-  $('memLimit').value = memoryInputValue(r.limit);
+  setMemoryInput('memLimit', r.limit);
   $('memNow').textContent = 'Лимит: ' + formatMemoryLimit(r.limit) +
     (r.usage ? ' · используется: ' + formatMemoryUsage(r.usage) + (r.percent ? ' (' + r.percent + ')' : '') : '');
 }
@@ -1895,8 +1905,8 @@ async function loadBuild() {
   const [r, settings] = await Promise.all([api('/api/memory'), api('/api/settings')]);
   loadBuildInfo();
   if (!r.error) {
-    $('buildMem').value = memoryInputValue(r.limit);
-    $('buildPgMem').value = memoryInputValue(r.postgres_limit);
+    setMemoryInput('buildMem', r.limit);
+    setMemoryInput('buildPgMem', r.postgres_limit);
   }
   if (!settings.error) $('buildOnecVersion').value = settings.server?.ONEC_VERSION?.value || '8.5.1.1522';
 }
@@ -2388,7 +2398,7 @@ document.addEventListener('click', async e => {
     return;
   }
   if (t.id === 'memApply') {
-    const v = parseMemoryInput($('memLimit').value);
+    const v = parseMemoryInput('memLimit');
     if (v === null) { conLine('ОШИБКА: укажите 0 или целое число с единицей GB, MB, KB, например 8 GB или 512 MB.'); return; }
     if (!confirm('Применить лимит памяти: ' + (v === '0' ? 'без лимита' : v) +
         '?\n\nКонтейнер onec-server будет пересоздан: сервер 1С перезапустится, активные сеансы завершатся.')) return;
@@ -2926,12 +2936,12 @@ $('pgDir').onchange = () => dirInfo('pgDir', 'pgDirInfo', /\.deb$/i);
 $('buildCancel').onclick = () => $('dlgBuild').close();
 $('buildInfoRefresh').onclick = loadBuildInfo;
 $('buildOk').onclick = async () => {
-  const mem = $('buildMem').value.trim();
-  const pgMem = $('buildPgMem').value.trim();
+  const mem = parseMemoryInput('buildMem');
+  const pgMem = parseMemoryInput('buildPgMem');
   const version = $('buildOnecVersion').value.trim();
   if (!/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/.test(version)) { conLine('ОШИБКА: укажите версию 1С в формате 8.5.1.1522.'); return; }
-  const normalizedMem = parseMemoryInput(mem);
-  const normalizedPgMem = parseMemoryInput(pgMem);
+  const normalizedMem = mem;
+  const normalizedPgMem = pgMem;
   if (normalizedMem === null || normalizedPgMem === null) {
     conLine('ОШИБКА: для лимитов укажите 0 или целое число с единицей GB, MB, KB, например 8 GB или 512 MB.');
     return;
