@@ -7,14 +7,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Менеджер 1С</title>
 <style>
-body.auth-locked>header,body.auth-locked>nav,body.auth-locked>main,body.auth-locked>#console{display:none!important}
-#authGate{display:none;position:fixed;inset:0;z-index:10000;align-items:center;justify-content:center;padding:22px;background:var(--bg)}
-body.auth-locked #authGate{display:flex}
-.auth-card{width:min(100%,560px);padding:30px;border:1px solid var(--line);border-radius:18px;background:var(--card);box-shadow:0 20px 70px rgba(0,0,0,.14)}
-.auth-mark{display:grid;place-items:center;width:48px;height:48px;margin-bottom:18px;border-radius:14px;background:color-mix(in srgb,var(--acc) 13%,var(--bg));color:var(--acc);font-size:23px}
-.auth-card h2{margin:0 0 7px;font-size:23px}.auth-card p{margin:0 0 20px;color:var(--mut);font-size:13px;line-height:1.55}
-.auth-password-row{display:grid!important;grid-template-columns:185px minmax(0,1fr)!important;align-items:center!important;column-gap:14px;min-width:0;width:100%}.auth-card .auth-password-row>label{display:block!important;white-space:nowrap!important;margin:0!important;color:var(--fg);font-weight:600}.auth-card .auth-password-row>.password-toggle-wrap{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;grid-column:2;min-width:0!important;width:100%!important;align-items:stretch!important;gap:6px}.auth-card .auth-password-row>.password-toggle-wrap>input{display:block!important;flex:1 1 0!important;width:1px!important;min-width:0!important;height:42px!important;min-height:42px!important;box-sizing:border-box!important;padding:6px 10px;border-radius:9px}.auth-card .auth-password-row .password-toggle-btn{display:inline-flex!important;flex:0 0 42px!important;width:42px!important;height:42px!important;min-height:42px!important;margin:0!important;padding:0 8px!important;align-self:stretch!important}
-.auth-card button{width:100%;height:44px;margin:16px 0 0}.auth-error{min-height:20px;margin-top:12px;color:var(--bad);font-size:12px}
 .auth-logout{margin-left:auto!important}
 
 :root{--bg:#ffffff;--fg:#1f2937;--mut:#6b7280;--line:#e5e7eb;--card:#f9fafb;--acc:#2563eb;--accfg:#fff;--ok:#16a34a;--bad:#dc2626;--warn:#d97706;--con:#0b1020;--confg:#d1d5db}
@@ -515,20 +507,7 @@ input[type="checkbox"],input[type="radio"]{
 .password-toggle-btn svg{width:18px;height:18px;}
 </style>
 </head>
-<body class="auth-locked">
-<div id="authGate">
-  <form class="auth-card" id="authForm">
-    <div class="auth-mark" aria-hidden="true">⌑</div>
-    <h2 id="authTitle">Вход в менеджер 1С</h2>
-    <p id="authDescription">Введите пароль администратора, чтобы подключиться к веб-менеджеру.</p>
-    <div class="auth-password-row">
-      <label for="authPassword" id="authPasswordLabel">Пароль администратора</label>
-      <input id="authPassword" type="password" autocomplete="current-password" minlength="10" maxlength="1024" required>
-    </div>
-    <button class="b" id="authSubmit" type="submit">Войти</button>
-    <div class="auth-error" id="authError" role="alert" aria-live="polite"></div>
-  </form>
-</div>
+<body>
 <header>
   <h1>Менеджер 1С</h1>
   <span id="dockerBadge" class="badge">Docker: проверка…</span>
@@ -3436,82 +3415,23 @@ scanPasswordFields(document);
 new MutationObserver(records => records.forEach(record => record.addedNodes.forEach(node => {
   if (node.nodeType === 1) scanPasswordFields(node);
 }))).observe(document.body, {childList:true,subtree:true});
-async function authRequest(path, password) {
-  const response = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({password})});
-  const result = await response.json().catch(() => ({error:'Некорректный ответ сервера'}));
-  if (!response.ok || result.error) throw new Error(result.error || ('Ошибка ' + response.status));
-  return result;
-}
-function showAuth(configured) {
-  document.body.classList.add('auth-locked');
-  $('authTitle').textContent = configured ? 'Вход в менеджер 1С' : 'Первоначальная настройка';
-  $('authDescription').textContent = configured
-    ? 'Введите пароль администратора, чтобы подключиться к веб-менеджеру.'
-    : 'Создайте пароль администратора. Он будет храниться на сервере только в виде криптографического хеша.';
-  $('authPasswordLabel').textContent = configured ? 'Пароль администратора' : 'Новый пароль администратора';
-  $('authPassword').autocomplete = configured ? 'current-password' : 'new-password';
-  $('authPassword').minLength = configured ? 1 : 10;
-  $('authSubmit').textContent = configured ? 'Войти' : 'Создать пароль и войти';
-  $('authError').textContent = '';
-  $('authPassword').value = '';
-  $('authPassword').focus();
-}
-async function unlockWithToken(token) {
-  TOKEN = token;
-  sessionStorage.setItem('oneCManagerToken', token);
-  document.body.classList.remove('auth-locked');
-  try { await init(); }
-  catch (error) {
-    document.body.classList.add('auth-locked');
-    TOKEN = '';
-    sessionStorage.removeItem('oneCManagerToken');
-    throw error;
-  }
-}
 async function bootAuth() {
-  let configured = false;
   try {
-    const statusResponse = await fetch('/api/auth/status', {cache:'no-store'});
-    const status = await statusResponse.json();
-    configured = status.configured === true;
     if (TOKEN) {
       const check = await api('/api/status');
-      if (!check.error) {
-        document.body.classList.remove('auth-locked');
-        await init();
-        return;
-      }
+      if (!check.error) { await init(); return; }
       TOKEN = '';
       sessionStorage.removeItem('oneCManagerToken');
     }
-    showAuth(configured);
-  } catch (error) {
-    showAuth(configured);
-    $('authError').textContent = 'Не удалось подключиться к серверу: ' + error.message;
-  }
+  } catch (_) {}
+  location.replace('/login');
 }
-$('authForm').addEventListener('submit', async event => {
-  event.preventDefault();
-  const button = $('authSubmit');
-  button.disabled = true;
-  $('authError').textContent = 'Проверка…';
-  try {
-    const statusResponse = await fetch('/api/auth/status', {cache:'no-store'});
-    const status = await statusResponse.json();
-    const result = await authRequest(status.configured ? '/api/auth/login' : '/api/auth/setup', $('authPassword').value);
-    await unlockWithToken(result.token);
-  } catch (error) {
-    $('authError').textContent = error.message;
-  } finally { button.disabled = false; }
-});
 $('authLogout').addEventListener('click', async () => {
   const token = TOKEN;
-  try { await fetch('/api/auth/logout', {method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({token})}); } catch (_) {}
+  try { await fetch('/api/auth/logout', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})}); } catch (_) {}
   TOKEN = '';
   sessionStorage.removeItem('oneCManagerToken');
-  showAuth(true);
+  location.replace('/login');
 });
 bootAuth();
 </script>
